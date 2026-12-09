@@ -5,6 +5,8 @@ import { AuthPage } from '../features/auth/AuthPage';
 import { EventPage } from '../features/events/EventPage';
 import { EventsPage } from '../features/events/EventsPage';
 import { LeaderboardPage } from '../features/leaderboard/LeaderboardPage';
+import { DraftEditPage } from '../features/moderation/drafts/DraftEditPage';
+import { DraftsPage } from '../features/moderation/drafts/DraftsPage';
 import { LoadingState } from '../shared/ui';
 import { AppLayout } from './AppLayout';
 
@@ -21,6 +23,8 @@ export function AppRoutes() {
         <Route path="events/:eventId" element={<EventPage />} />
         <Route path="leaderboard" element={<LeaderboardPage />} />
         <Route path="admin/categories" element={<CategoriesAdminPage />} />
+        <Route path="moderation/drafts" element={<DraftsPage />} />
+        <Route path="moderation/drafts/:draftId" element={<DraftEditPage />} />
         <Route path="login" element={<AuthPage key="login" mode="login" />} />
         <Route
           path="register"

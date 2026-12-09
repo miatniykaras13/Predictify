@@ -14,11 +14,15 @@ const { buildApp } = await import('../src/app.js');
 
 const adminAccess: AccessControl = {
   requireAdmin: async () => ({ userId: '1', role: 'admin' }),
+  requireModerator: async () => ({ userId: '1', role: 'admin' }),
 };
 
 const forbiddenAccess: AccessControl = {
   requireAdmin: async () => {
     throw new HttpError(403, 'FORBIDDEN', 'Administrator role required');
+  },
+  requireModerator: async () => {
+    throw new HttpError(403, 'FORBIDDEN', 'Moderator role required');
   },
 };
 

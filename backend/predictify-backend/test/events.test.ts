@@ -19,6 +19,7 @@ const { buildApp } = await import('../src/app.js');
 
 const adminAccess: AccessControl = {
   requireAdmin: async () => ({ userId: '1', role: 'admin' }),
+  requireModerator: async () => ({ userId: '1', role: 'admin' }),
 };
 
 const now = new Date('2026-01-10T12:00:00.000Z');

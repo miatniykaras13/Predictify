@@ -4,6 +4,9 @@ export interface EventsStore {
   list(): EventRecord[];
   find(id: string): EventRecord | undefined;
   insert(event: EventRecord): void;
+  replace(event: EventRecord): void;
+  remove(id: string): void;
+  nextId(): string;
 }
 
 function copy(event: EventRecord): EventRecord {
@@ -16,16 +19,19 @@ function copy(event: EventRecord): EventRecord {
 
 /**
  * Process-local storage used until the PostgreSQL schema from #10/#12 can be
- * applied. Read-only consumers (#11) use `list`/`find`; writers added by #12
- * can extend this interface without changing the catalog.
+ * applied. Drafts and published events share one collection, like the planned
+ * `app.events` table; the owner asked not to change the database schema yet.
  */
 export function createInMemoryEventsStore(
   seed: readonly EventRecord[] = [],
 ): EventsStore {
   const items = new Map<string, EventRecord>();
+  let nextId = 1n;
 
   for (const event of seed) {
     items.set(event.id, copy(event));
+    const id = BigInt(event.id);
+    if (id >= nextId) nextId = id + 1n;
   }
 
   return {
@@ -38,6 +44,18 @@ export function createInMemoryEventsStore(
     },
     insert(event) {
       items.set(event.id, copy(event));
+    },
+    replace(event) {
+      if (!items.has(event.id)) {
+        throw new Error(`Event ${event.id} does not exist`);
+      }
+      items.set(event.id, copy(event));
+    },
+    remove(id) {
+      items.delete(id);
+    },
+    nextId() {
+      return (nextId++).toString();
     },
   };
 }

@@ -1,12 +1,14 @@
 import type { CategoriesService } from '../categories/service.js';
 import { HttpError } from '../http/errors.js';
-import type {
-  EventDetails,
-  EventRecord,
-  EventResult,
-  EventResultRecord,
-  EventSummary,
-  PublicEventStatus,
+import {
+  isPublishedEvent,
+  type EventDetails,
+  type EventRecord,
+  type EventResult,
+  type EventResultRecord,
+  type EventSummary,
+  type PublishedEventRecord,
+  type PublicEventStatus,
 } from './model.js';
 import type { EventsStore } from './store.js';
 
@@ -17,15 +19,6 @@ export type EventListQuery = {
   limit: number;
   offset: number;
 };
-
-type PublishedEventRecord = EventRecord & {
-  status: PublicEventStatus;
-  publishedAt: Date;
-};
-
-function isPublished(event: EventRecord): event is PublishedEventRecord {
-  return event.status !== 'draft' && event.publishedAt !== null;
-}
 
 function compareIdsDescending(left: string, right: string): number {
   const a = BigInt(left);
@@ -117,7 +110,7 @@ export function createEventCatalog(dependencies: {
       const search = query.query?.toLowerCase();
       const events = dependencies.events
         .list()
-        .filter(isPublished)
+        .filter(isPublishedEvent)
         .filter(
           (event) => !search || event.question.toLowerCase().includes(search),
         )
@@ -136,7 +129,7 @@ export function createEventCatalog(dependencies: {
 
     getPublic(id: string): EventDetails {
       const event = dependencies.events.find(id);
-      if (!event || !isPublished(event)) {
+      if (!event || !isPublishedEvent(event)) {
         throw new HttpError(404, 'EVENT_NOT_FOUND', 'Event not found');
       }
       return toDetails(event, now());

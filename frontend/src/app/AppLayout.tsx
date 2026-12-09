@@ -21,6 +21,9 @@ export function AppLayout() {
             {sessionStatus === 'signed-in' && (
               <NavLink to="/admin/categories">Админка</NavLink>
             )}
+            {sessionStatus === 'signed-in' && (
+              <NavLink to="/moderation/drafts">Черновики</NavLink>
+            )}
             <AuthNavigation />
           </nav>
         </div>
