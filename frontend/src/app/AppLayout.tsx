@@ -1,7 +1,10 @@
 import { Link, NavLink, Outlet } from 'react-router';
 import { AuthNavigation } from '../features/auth/AuthNavigation';
+import { useSessionStatus } from '../features/auth/useSessionStatus';
 
 export function AppLayout() {
+  const sessionStatus = useSessionStatus();
+
   return (
     <>
       <a className="skip-link" href="#main-content">
@@ -15,6 +18,9 @@ export function AppLayout() {
           <nav className="main-nav" aria-label="Основная навигация">
             <NavLink to="/events">События</NavLink>
             <NavLink to="/leaderboard">Рейтинг</NavLink>
+            {sessionStatus === 'signed-in' && (
+              <NavLink to="/admin/categories">Админка</NavLink>
+            )}
             <AuthNavigation />
           </nav>
         </div>
