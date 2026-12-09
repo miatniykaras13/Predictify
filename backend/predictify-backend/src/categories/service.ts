@@ -137,6 +137,10 @@ export function createCategoriesService(
   }
 
   return {
+    find(id: string): Category | undefined {
+      return store.find(id);
+    },
+
     listAll(): Category[] {
       return store.list().sort(compareCategories);
     },

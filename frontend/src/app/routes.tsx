@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { Link, Navigate, Route, Routes } from 'react-router';
 import { CategoriesAdminPage } from '../features/admin/categories/CategoriesAdminPage';
 import { AuthPage } from '../features/auth/AuthPage';
+import { EventPage } from '../features/events/EventPage';
 import { EventsPage } from '../features/events/EventsPage';
 import { LeaderboardPage } from '../features/leaderboard/LeaderboardPage';
 import { LoadingState } from '../shared/ui';
@@ -17,6 +18,7 @@ export function AppRoutes() {
       <Route element={<AppLayout />}>
         <Route index element={<Navigate to="/events" replace />} />
         <Route path="events" element={<EventsPage />} />
+        <Route path="events/:eventId" element={<EventPage />} />
         <Route path="leaderboard" element={<LeaderboardPage />} />
         <Route path="admin/categories" element={<CategoriesAdminPage />} />
         <Route path="login" element={<AuthPage key="login" mode="login" />} />
