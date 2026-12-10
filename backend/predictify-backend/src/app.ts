@@ -10,6 +10,10 @@ import {
   type CategoriesService,
 } from './categories/service.js';
 import { createInMemoryCategoriesStore } from './categories/store.js';
+import {
+  createClarificationsService,
+  type ClarificationsService,
+} from './events/clarifications.js';
 import { createDraftsService, type DraftsService } from './events/drafts.js';
 import {
   createEventCatalog,
@@ -18,6 +22,7 @@ import {
 import { createInMemoryEventsStore, type EventsStore } from './events/store.js';
 import { authRoutes } from './routes/auth.js';
 import { categoryRoutes } from './routes/categories.js';
+import { clarificationRoutes } from './routes/clarifications.js';
 import { draftRoutes } from './routes/drafts.js';
 import { eventRoutes } from './routes/events.js';
 import { healthRoutes } from './routes/health.js';
@@ -26,6 +31,7 @@ export type AppDependencies = {
   access?: AccessControl;
   audit?: AuditStore;
   categories?: CategoriesService;
+  clarifications?: ClarificationsService;
   drafts?: DraftsService;
   events?: EventsStore;
   catalog?: EventCatalogService;
@@ -64,6 +70,13 @@ export function buildApp(dependencies: AppDependencies = {}) {
       audit,
       now: dependencies.now,
     });
+  const clarifications =
+    dependencies.clarifications ??
+    createClarificationsService({
+      events,
+      audit,
+      now: dependencies.now,
+    });
   const app = Fastify({
     logger: {
       redact: [
@@ -93,6 +106,12 @@ export function buildApp(dependencies: AppDependencies = {}) {
     catalog,
     audit,
     events,
+  });
+  app.register(clarificationRoutes, {
+    prefix: '/api',
+    access,
+    clarifications,
+    catalog,
   });
 
   app.setErrorHandler((error, request, reply) => {

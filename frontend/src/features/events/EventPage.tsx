@@ -1,6 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
-import { Button, ErrorState, LoadingState } from '../../shared/ui';
+import { useSessionStatus } from '../auth/useSessionStatus';
+import {
+  amendEvent,
+  removeEventImage,
+  setEventImage,
+} from '../moderation/amendments/api';
+import { describeAmendmentError } from '../moderation/amendments/format';
+import { getHistory, type HistoryEntry } from '../moderation/drafts/api';
+import {
+  Button,
+  ErrorState,
+  LoadingState,
+  TextField,
+  Textarea,
+} from '../../shared/ui';
 import { getEvent, type EventDetails } from './api';
 import {
   describeEventError,
@@ -15,14 +29,107 @@ function formatOdds(odds: number | null): string {
     : `×${odds.toFixed(2)}`;
 }
 
+function toDateTimeInput(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (part: number) => String(part).padStart(2, '0');
+  return [
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
+    `${pad(date.getHours())}:${pad(date.getMinutes())}`,
+  ].join('T');
+}
+
+function fromDateTimeInput(value: string): string | null {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+function historyLabel(action: string): string {
+  const labels: Record<string, string> = {
+    'event.published': 'Публикация',
+    'event.question_corrected': 'Исправлен вопрос',
+    'event.clarification_updated': 'Изменено уточнение',
+    'event.expected_result_rescheduled': 'Перенесена ожидаемая дата',
+    'event.image_updated': 'Изменено изображение',
+    'event.image_removed': 'Удалено изображение',
+  };
+  return labels[action] ?? action;
+}
+
+function renderValue(value: unknown): string {
+  if (value === null || value === undefined) return '—';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
+  }
+}
+
+function HistoryList({ items }: { items: HistoryEntry[] }) {
+  if (items.length === 0) {
+    return <p className="event-details__note">Записей пока нет.</p>;
+  }
+  return (
+    <ul className="history-list">
+      {items.map((item, index) => (
+        <li className="history-item" key={`${item.occurredAt}-${index}`}>
+          <p className="history-item__title">{historyLabel(item.action)}</p>
+          <p className="history-item__meta">
+            {formatEventDate(item.occurredAt)}
+            {item.reason ? ` · ${item.reason}` : ''}
+          </p>
+          <details>
+            <summary>До и после</summary>
+            <div className="history-item__values">
+              <div>
+                <p className="history-item__label">До</p>
+                <pre>{renderValue(item.beforeValues)}</pre>
+              </div>
+              <div>
+                <p className="history-item__label">После</p>
+                <pre>{renderValue(item.afterValues)}</pre>
+              </div>
+            </div>
+          </details>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+type AmendmentKind =
+  'question' | 'clarification' | 'expectedResultAt' | 'image';
+
 export function EventPage() {
   const { eventId = '' } = useParams();
+  const sessionStatus = useSessionStatus();
   const [event, setEvent] = useState<EventDetails | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(
     'loading',
   );
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+
+  const [amendmentKind, setAmendmentKind] =
+    useState<AmendmentKind>('clarification');
+  const [question, setQuestion] = useState('');
+  const [clarification, setClarification] = useState('');
+  const [clearClarification, setClearClarification] = useState(false);
+  const [expectedResultAt, setExpectedResultAt] = useState('');
+  const [imageUrl, setImageUrl] = useState('');
+  const [reason, setReason] = useState('');
+  const [pending, setPending] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [formSuccess, setFormSuccess] = useState('');
+
+  const [history, setHistory] = useState<HistoryEntry[] | null>(null);
+  const [historyError, setHistoryError] = useState('');
+  const [historyLoading, setHistoryLoading] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -33,6 +140,10 @@ export function EventPage() {
       .then((response) => {
         if (cancelled) return;
         setEvent(response);
+        setQuestion(response.question);
+        setClarification(response.clarification ?? '');
+        setExpectedResultAt(toDateTimeInput(response.expectedResultAt));
+        setImageUrl(response.imageUrl ?? '');
         setStatus('ready');
       })
       .catch((cause: unknown) => {
@@ -45,6 +156,97 @@ export function EventPage() {
       cancelled = true;
     };
   }, [eventId, reloadKey]);
+
+  const loadHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    setHistoryError('');
+    try {
+      const response = await getHistory(eventId);
+      setHistory(response.items);
+    } catch (cause) {
+      setHistoryError(describeAmendmentError(cause));
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [eventId]);
+
+  async function submitAmendment(formEvent: FormEvent<HTMLFormElement>) {
+    formEvent.preventDefault();
+    if (!event) return;
+    setPending(true);
+    setFormError('');
+    setFormSuccess('');
+    try {
+      let next = event;
+      if (amendmentKind === 'question') {
+        next = await amendEvent(eventId, {
+          question: question.trim(),
+          reason: reason.trim(),
+        });
+        setFormSuccess('Вопрос обновлён.');
+      } else if (amendmentKind === 'clarification') {
+        next = await amendEvent(eventId, {
+          clarification: clearClarification ? null : clarification.trim(),
+          reason: reason.trim(),
+        });
+        setFormSuccess('Уточнение сохранено.');
+      } else if (amendmentKind === 'expectedResultAt') {
+        const iso = fromDateTimeInput(expectedResultAt);
+        if (!iso) {
+          setFormError('Укажите корректную дату и время.');
+          return;
+        }
+        next = await amendEvent(eventId, {
+          expectedResultAt: iso,
+          reason: reason.trim(),
+        });
+        setFormSuccess('Ожидаемая дата обновлена.');
+      } else {
+        const result = await setEventImage(
+          eventId,
+          imageUrl.trim(),
+          reason.trim(),
+        );
+        next = { ...event, imageUrl: result.imageUrl };
+        setFormSuccess('Изображение обновлено.');
+      }
+      setEvent(next);
+      setQuestion(next.question);
+      setClarification(next.clarification ?? '');
+      setExpectedResultAt(toDateTimeInput(next.expectedResultAt));
+      setImageUrl(next.imageUrl ?? '');
+      setReason('');
+      if (history !== null) {
+        await loadHistory();
+      }
+    } catch (cause) {
+      setFormError(describeAmendmentError(cause));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function submitRemoveImage() {
+    if (!event) return;
+    setPending(true);
+    setFormError('');
+    setFormSuccess('');
+    try {
+      await removeEventImage(eventId, reason.trim());
+      const next = { ...event, imageUrl: null };
+      setEvent(next);
+      setImageUrl('');
+      setReason('');
+      setFormSuccess('Изображение удалено.');
+      if (history !== null) {
+        await loadHistory();
+      }
+    } catch (cause) {
+      setFormError(describeAmendmentError(cause));
+    } finally {
+      setPending(false);
+    }
+  }
 
   if (status === 'loading') {
     return (
@@ -205,6 +407,154 @@ export function EventPage() {
             )}
           </p>
         </section>
+
+        {sessionStatus === 'signed-in' && (
+          <section
+            className="amendment-panel"
+            aria-labelledby="amendment-title"
+          >
+            <h2 id="amendment-title">Уточнить опубликованное событие</h2>
+            <p className="event-details__note">
+              После публикации нельзя менять категорию, исходы, срок приёма
+              прогнозов, критерии и источник проверки. Для каждого уточнения
+              нужна причина.
+            </p>
+
+            <form className="auth-form" onSubmit={submitAmendment}>
+              <div className="field">
+                <label htmlFor="amendment-kind">Что уточнить</label>
+                <select
+                  id="amendment-kind"
+                  value={amendmentKind}
+                  onChange={(formEvent) =>
+                    setAmendmentKind(formEvent.target.value as AmendmentKind)
+                  }
+                >
+                  <option value="question">Исправить вопрос</option>
+                  <option value="clarification">Уточнение условий</option>
+                  <option value="expectedResultAt">
+                    Перенести ожидаемую дату
+                  </option>
+                  <option value="image">Изображение</option>
+                </select>
+              </div>
+
+              {amendmentKind === 'question' && (
+                <TextField
+                  label="Вопрос"
+                  value={question}
+                  onChange={(formEvent) => setQuestion(formEvent.target.value)}
+                  maxLength={500}
+                  required
+                />
+              )}
+
+              {amendmentKind === 'clarification' && (
+                <>
+                  <Textarea
+                    label="Уточнение"
+                    value={clarification}
+                    onChange={(formEvent) =>
+                      setClarification(formEvent.target.value)
+                    }
+                    maxLength={2000}
+                    rows={3}
+                    disabled={clearClarification}
+                  />
+                  <label className="checkbox-field">
+                    <input
+                      type="checkbox"
+                      checked={clearClarification}
+                      onChange={(formEvent) =>
+                        setClearClarification(formEvent.target.checked)
+                      }
+                    />
+                    Удалить уточнение
+                  </label>
+                </>
+              )}
+
+              {amendmentKind === 'expectedResultAt' && (
+                <TextField
+                  label="Новая ожидаемая дата результата"
+                  type="datetime-local"
+                  value={expectedResultAt}
+                  onChange={(formEvent) =>
+                    setExpectedResultAt(formEvent.target.value)
+                  }
+                  required
+                />
+              )}
+
+              {amendmentKind === 'image' && (
+                <TextField
+                  label="Ссылка на изображение"
+                  type="url"
+                  value={imageUrl}
+                  onChange={(formEvent) => setImageUrl(formEvent.target.value)}
+                  maxLength={2048}
+                  placeholder="https://…"
+                  required
+                />
+              )}
+
+              <TextField
+                label="Причина"
+                value={reason}
+                onChange={(formEvent) => setReason(formEvent.target.value)}
+                maxLength={1000}
+                required
+              />
+
+              {formError && (
+                <p className="field__error" role="alert">
+                  {formError}
+                </p>
+              )}
+              {formSuccess && (
+                <p className="form-success" role="status">
+                  {formSuccess}
+                </p>
+              )}
+
+              <div className="draft-form__actions">
+                <Button type="submit" disabled={pending}>
+                  {pending ? 'Сохраняем…' : 'Сохранить уточнение'}
+                </Button>
+                {amendmentKind === 'image' && event.imageUrl && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={pending || !reason.trim()}
+                    onClick={() => void submitRemoveImage()}
+                  >
+                    Удалить изображение
+                  </Button>
+                )}
+              </div>
+            </form>
+
+            <div className="history-block">
+              <div className="history-block__header">
+                <h3>История изменений</h3>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={historyLoading}
+                  onClick={() => void loadHistory()}
+                >
+                  {historyLoading ? 'Загружаем…' : 'Показать историю'}
+                </Button>
+              </div>
+              {historyError && (
+                <p className="field__error" role="alert">
+                  {historyError}
+                </p>
+              )}
+              {history && <HistoryList items={history} />}
+            </div>
+          </section>
+        )}
       </article>
     </>
   );
