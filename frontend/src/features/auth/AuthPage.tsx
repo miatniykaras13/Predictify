@@ -148,8 +148,9 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
             >
               Отправить код повторно
             </Button>
-            <button
+            <Button
               type="button"
+              variant="secondary"
               disabled={pending}
               onClick={() => {
                 setAddress('');
@@ -158,7 +159,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
               }}
             >
               Изменить данные
-            </button>
+            </Button>
             {notice && <p role="status">{notice}</p>}
           </>
         ) : (
