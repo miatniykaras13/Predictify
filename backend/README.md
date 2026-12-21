@@ -10,13 +10,20 @@ API работает на Node.js, TypeScript и Fastify. Для доступа 
 
 ## Локальный запуск
 
+Для запуска всего приложения из корня выполните `docker compose up --build -d` после [настройки корневого .env](../README.md#запуск-проекта-через-docker-compose). Сервис migrate применяет миграции автоматически. Compose передаёт переменные контейнерам напрямую. Файл `backend/.env` нужен только для запуска Node.js или Prisma CLI на хосте.
+
+Для запуска API на хосте сначала запустите только инфраструктуру из корня проекта.
+
 ```bash
+docker compose up -d --wait postgres mailpit minio
+cd backend
 cp .env.example .env
-for key in ACCESS_SECRET REFRESH_SECRET CODE_SECRET; do
-  sed -i "s/^$key=.*/$key=$(openssl rand -hex 32)/" .env
-done
+```
+
+В `backend/.env` замените `REPLACE_ME` в `DATABASE_URL` значением `POSTGRES_PASSWORD` из корневого файла и перенесите значения `ACCESS_SECRET`, `REFRESH_SECRET`, `CODE_SECRET`. Сохраните локальные адреса PostgreSQL и SMTP. При повторном запуске используйте уже настроенные файлы.
+
+```bash
 npm ci
-docker compose up -d postgres mailpit
 npm run migrate:up
 npm run dev
 ```
@@ -32,7 +39,7 @@ curl http://localhost:3000/api/ready
 
 ## Регистрация и вход
 
-Выполняйте команды запуска в каталоге backend при первой настройке на Linux. Сохраните существующий файл .env при повторном запуске. Для frontend из корня проекта выполните `npm ci`, затем `API_PROXY_TARGET=http://127.0.0.1:3000 npm run dev -w frontend`. Откройте http://localhost:5173/register. Шестизначный код появится в [Mailpit](http://127.0.0.1:8025). После подтверждения вход выполняется автоматически. Для повторного входа откройте /login.
+При запуске вне Docker для frontend из корня проекта выполните `npm ci`, затем `API_PROXY_TARGET=http://127.0.0.1:3000 npm run dev -w frontend`. Откройте http://localhost:5173/register. Шестизначный код появится в [Mailpit](http://127.0.0.1:8025). После подтверждения вход выполняется автоматически. Для повторного входа откройте /login.
 
 Укажите в APP_ORIGIN точный origin интерфейса без завершающего слеша. В production необходимы HTTPS, отдельные случайные ключи по 32 байта в hex, SMTP_HOST, SMTP_PORT, SMTP_FROM и при необходимости SMTP_USER и SMTP_PASSWORD. Порт 465 использует TLS с начала соединения, на других портах в production требуется STARTTLS. Не публикуйте Mailpit.
 
@@ -46,7 +53,7 @@ curl http://localhost:3000/api/ready
 
 Модели хранятся в [prisma/schema.prisma](prisma/schema.prisma), история Prisma Migrate — в [prisma/migrations](prisma/migrations). CLI и приложение читают `DATABASE_URL` из окружения или `backend/.env`. Параметры `DB_POOL_MAX` и `DB_IDLE_TIMEOUT_MS` задают размер пула и время простоя соединений приложения.
 
-**Для перехода со старых миграций нужна пустая база.** Если локальный том Compose содержит прежнюю схему и данные больше не нужны, выполните `docker compose down -v` перед запуском. Команда удалит тома этого проекта Compose. Перенос старых записей не предусмотрен.
+**Для перехода со старых миграций нужна пустая база.** Для старой схемы используйте отдельную пустую базу. Команда `docker compose down -v` удаляет оба тома, включая объекты MinIO. Для обычной остановки используйте `docker compose down`.
 
 При установке `npm ci` генерирует клиент в `generated/prisma`. В CI и при развёртывании применяйте сохранённые миграции командой `npm run migrate:up`. Для этого установите также devDependencies.
 

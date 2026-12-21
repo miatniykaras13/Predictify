@@ -126,7 +126,38 @@ stateDiagram-v2
 | Развёртывание | Docker Compose | Совместный запуск приложения и инфраструктурных сервисов в контейнерах. 
 
 
-## Запуск frontend
+## Запуск проекта через Docker Compose
+
+Установите Docker с Compose v2 и запустите Docker. Все команды этого раздела выполняются в корне репозитория.
+
+При первой настройке создайте `.env` по образцу `.env.example`. Заполните все пустые значения независимыми случайными строками из 64 шестнадцатеричных символов. С Node.js 24 это можно сделать одной командой. Она не перезаписывает существующий файл.
+
+```sh
+node -e "const fs=require('node:fs'); fs.writeFileSync('.env',fs.readFileSync('.env.example','utf8').replace(/=$/gm,()=> '='+require('node:crypto').randomBytes(32).toString('hex')),{flag:'wx'})"
+```
+
+Запуск всех шести сервисов в режиме разработки
+
+```sh
+docker compose up --build -d
+```
+
+| Сервис | Назначение и проверка |
+| --- | --- |
+| frontend | [Приложение](http://localhost:5173) и [регистрация](http://localhost:5173/register). Vite проксирует `/api` в backend. |
+| backend | [Проверка API и базы](http://localhost:3000/api/ready). API запускается после миграций и готовности Mailpit. |
+| migrate | Однократно выполняет `prisma migrate deploy` после запуска PostgreSQL. Нормальный результат — `Exited (0)`. |
+| postgres | PostgreSQL 17 на `127.0.0.1:5432`. База и пользователь — `predictify`, пароль — `POSTGRES_PASSWORD` из корневого `.env`. |
+| mailpit | [Письма с кодами](http://localhost:8025). SMTP на порту 1025. |
+| minio | [Консоль](http://localhost:9001), S3 API на порту 9000. Для входа используйте `MINIO_ROOT_USER` и `MINIO_ROOT_PASSWORD` из `.env`. |
+
+Для проверки выполните `docker compose ps -a` и `docker compose logs migrate`. Открывайте приложение через `http://localhost:5173`, чтобы адрес совпадал с `APP_ORIGIN`. Освободите порты локальных процессов перед запуском. Все порты доступны только с этого компьютера.
+
+Compose автоматически подключает `compose.override.yml` для разработки с обновлением исходников. После изменения зависимостей или схемы Prisma повторите команду запуска с `--build`. Для локальной проверки собранного приложения выполните `docker compose -f compose.yml up --build -d`. Оба режима используют локальные HTTP и Mailpit.
+
+Остановка через `docker compose down` сохраняет тома PostgreSQL и MinIO. Сохраните корневой `.env` вместе с паролями. [Инструкция для backend и миграций](backend/README.md).
+
+## Запуск frontend отдельно
 
 Установите Node.js 24 и выполните из корня репозитория.
 
