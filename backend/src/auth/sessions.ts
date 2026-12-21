@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { SignJWT, jwtVerify } from 'jose';
-import type { PoolClient } from 'pg';
+import type { Prisma } from '../../generated/prisma/client.js';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { AuthConfig } from './config.js';
-import { AuthError, transaction } from './db.js';
-import { pool } from '../db/pool.js';
+import { AuthError } from './db.js';
+import { prisma } from '../db/prisma.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -50,7 +50,7 @@ async function read(
 }
 
 export async function issue(
-  db: PoolClient,
+  db: Prisma.TransactionClient,
   config: AuthConfig,
   userId: number,
   sessionId?: string,
@@ -69,13 +69,12 @@ export async function issue(
       .sign(config[type]);
   }
   const refresh = await sign('refresh');
-  const values = [sid, userId, digest(refresh), now + lifetime.refresh];
-  await db.query(
-    sessionId
-      ? 'UPDATE app.sessions SET refresh_token_hash=$3,expires_at=to_timestamp($4) WHERE id=$1 AND user_id=$2'
-      : 'INSERT INTO app.sessions(id,user_id,refresh_token_hash,expires_at) VALUES($1,$2,$3,to_timestamp($4))',
-    values,
-  );
+  const data = {
+    refreshTokenHash: digest(refresh),
+    expiresAt: new Date((now + lifetime.refresh) * 1000),
+  };
+  if (sessionId) await db.session.update({ where: { id: sid, userId }, data });
+  else await db.session.create({ data: { id: sid, userId, ...data } });
   return {
     refresh,
     body: {
@@ -94,20 +93,23 @@ export async function rotate(
   const parsed = token && (await read(config, 'refresh', token));
   if (!parsed) return null;
   const { sid, sub } = parsed;
-  return transaction(async (db) => {
-    const {
-      rows: [row],
-    } = await db.query(
-      `SELECT refresh_token_hash FROM app.sessions WHERE id=$1 AND user_id=$2
-AND revoked_at IS NULL AND expires_at>clock_timestamp() FOR UPDATE`,
-      [sid, sub],
-    );
+  return prisma.$transaction(async (db) => {
+    await db.$executeRaw`SELECT 1 FROM app.sessions WHERE id=${sid}::uuid FOR UPDATE`;
+    const row = await db.session.findUnique({
+      where: {
+        id: sid,
+        userId: sub,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      select: { refreshTokenHash: true },
+    });
     if (!row) return null;
-    if (logout || row.refresh_token_hash !== digest(token)) {
-      await db.query(
-        'UPDATE app.sessions SET revoked_at=clock_timestamp() WHERE id=$1',
-        [sid],
-      );
+    if (logout || row.refreshTokenHash !== digest(token)) {
+      await db.session.update({
+        where: { id: sid },
+        data: { revokedAt: new Date() },
+      });
       return null;
     }
     return issue(db, config, sub, sid);
@@ -121,25 +123,30 @@ export interface Actor {
 }
 export async function getOptionalActor(
   request: FastifyRequest,
-  db: PoolClient | typeof pool = pool,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<Actor | null> {
   const header = request.headers.authorization;
   if (header === undefined) return null;
   const token = /^Bearer (\S+)$/i.exec(header)?.[1];
   const parsed = token && (await read(request.server.auth, 'access', token));
   if (!parsed) throw unauthenticated();
-  const {
-    rows: [actor],
-  } = await db.query<Actor>(
-    `SELECT u.id AS "userId", s.id AS "sessionId",u.role
-FROM app.sessions s JOIN app.users u ON u.id=s.user_id WHERE s.id=$1 AND u.id=$2
-AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp()`,
-    [parsed.sid, parsed.sub],
-  );
-  if (!actor) throw unauthenticated();
-  return actor;
+  const session = await db.session.findUnique({
+    where: {
+      id: parsed.sid,
+      userId: parsed.sub,
+      revokedAt: null,
+      expiresAt: { gt: new Date() },
+    },
+    select: { user: { select: { role: true } } },
+  });
+  if (!session) throw unauthenticated();
+  const role = z.enum(['user', 'moderator', 'admin']).parse(session.user.role);
+  return { userId: parsed.sub, sessionId: parsed.sid, role };
 }
-export async function requireActor(request: FastifyRequest, db?: PoolClient) {
+export async function requireActor(
+  request: FastifyRequest,
+  db?: Prisma.TransactionClient,
+) {
   const actor = await getOptionalActor(request, db);
   if (!actor) throw unauthenticated();
   return actor;

@@ -1,7 +1,8 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import argon2 from 'argon2';
-import { AuthError, limit, transaction } from '../auth/db.js';
+import { prisma } from '../db/prisma.js';
+import { AuthError, limit } from '../auth/db.js';
 import { issue, rotate, unauthenticated } from '../auth/sessions.js';
 import { confirm, sendCode } from '../auth/registration.js';
 
@@ -79,14 +80,14 @@ export async function authRoutes(app: FastifyInstance) {
   app.post('/auth/access', async (req, reply) => {
     const { email, password } = login.parse(req.body);
     await limit('login', req.ip, email);
-    const tokens = await transaction(async (db) => {
-      const {
-        rows: [user],
-      } = await db.query(
-        'SELECT id,password_hash FROM app.users WHERE email=$1 FOR UPDATE',
-        [email],
-      );
-      if (!user || !(await argon2.verify(user.password_hash, password)))
+    const tokens = await prisma.$transaction(async (db) => {
+      // Serialize login with password changes.
+      await db.$executeRaw`SELECT 1 FROM app.users WHERE email=${email} FOR UPDATE`;
+      const user = await db.user.findUnique({
+        where: { email },
+        select: { id: true, passwordHash: true },
+      });
+      if (!user || !(await argon2.verify(user.passwordHash, password)))
         throw new AuthError(
           401,
           'INVALID_CREDENTIALS',

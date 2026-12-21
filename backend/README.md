@@ -1,7 +1,6 @@
 # Predictify Backend — общая основа
 
-Каркас Node.js API и PostgreSQL для общей подготовки проекта Predictify.
-Технологический стек: Node.js + TypeScript + Fastify + pg + node-pg-migrate.
+API работает на Node.js, TypeScript и Fastify. Для доступа к PostgreSQL используется Prisma ORM 7 с адаптером `@prisma/adapter-pg`. Команды ниже выполняются из каталога `backend`.
 
 ## Требования
 
@@ -29,7 +28,7 @@ curl http://localhost:3000/api/health
 curl http://localhost:3000/api/ready
 ```
 
-`/health` проверяет, что процесс API запущен. `/ready` дополнительно проверяет соединение с PostgreSQL и возвращает HTTP 503 при недоступной БД.
+`/api/health` проверяет, что процесс API запущен. `/api/ready` читает `app.users` через Prisma и возвращает HTTP 503, если база недоступна или таблица ещё не создана.
 
 ## Регистрация и вход
 
@@ -45,31 +44,26 @@ curl http://localhost:3000/api/ready
 
 ## Миграции
 
-Создание:
+Модели хранятся в [prisma/schema.prisma](prisma/schema.prisma), история Prisma Migrate — в [prisma/migrations](prisma/migrations). CLI и приложение читают `DATABASE_URL` из окружения или `backend/.env`. Параметры `DB_POOL_MAX` и `DB_IDLE_TIMEOUT_MS` задают размер пула и время простоя соединений приложения.
+
+**Для перехода со старых миграций нужна пустая база.** Если локальный том Compose содержит прежнюю схему и данные больше не нужны, выполните `docker compose down -v` перед запуском. Команда удалит тома этого проекта Compose. Перенос старых записей не предусмотрен.
+
+При установке `npm ci` генерирует клиент в `generated/prisma`. В CI и при развёртывании применяйте сохранённые миграции командой `npm run migrate:up`. Для этого установите также devDependencies.
+
+После изменения моделей выполните следующие команды в локальном окружении. Для создания миграции Prisma требуется право создать временную базу (shadow database).
 
 ```bash
-npm run migrate:create -- add_<short_name>
-```
-
-Применение:
-
-```bash
+npm run migrate:create -- add_example
+# Проверьте новый migration.sql и добавьте необходимые ограничения PostgreSQL.
 npm run migrate:up
+npm run db:generate
 ```
 
-Откат последней миграции:
+Коммитьте схему и миграцию вместе. Начальная миграция сохраняет `GENERATED ALWAYS AS IDENTITY` и проверки `CHECK` для роли, длины имени и числа попыток. Проверяйте эти ограничения при изменении таблиц. Команда `npm run db:reset` удаляет данные и повторно применяет миграции. Перед запуском убедитесь, что `DATABASE_URL` указывает на локальную базу разработки.
 
-```bash
-npm run migrate:down
-```
+## Работа с данными
 
-Полный пересоздающий сценарий локальной БД:
-
-```bash
-npm run db:reset
-```
-
-Для CI/нового окружения: создать пустую PostgreSQL БД, задать `DATABASE_URL`, затем выполнить `npm run migrate:up`.
+Импортируйте общий `prisma` из `src/db/prisma.ts`. Внутри `prisma.$transaction` передавайте клиент транзакции во все связанные операции, включая `requireActor(request, tx)`. Для блокировок PostgreSQL модуль авторизации использует параметризованный `$executeRaw`. Блокировки по ключу защищают лимиты и заявки, а `FOR UPDATE` синхронизирует вход и ротацию сессии с изменениями записей.
 
 ## Правила схемы
 
@@ -108,14 +102,13 @@ PR направляется в `develop` и содержит:
 
 ## Проверка создания БД с нуля
 
-Для проверки на чистом окружении:
+Укажите в `DATABASE_URL` пустую тестовую БД. Выполните команды после настройки окружения из раздела локального запуска.
 
 ```bash
-docker compose down -v
-docker compose up -d postgres
+npm ci
 npm run migrate:up
 npm run build
-npm test
+AUTH_INTEGRATION=1 npm test
 ```
 
-После этого `/api/ready` должен вернуть `200` и `{"status":"ready","database":"up"}`.
+После запуска API проверьте, что `/api/ready` возвращает `200` и `{"status":"ready","database":"up"}`.
