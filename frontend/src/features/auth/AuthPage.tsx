@@ -118,7 +118,11 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   return (
     <section className="auth-panel" aria-labelledby="auth-title">
       <h1 id="auth-title">{registration ? 'Регистрация' : 'Вход'}</h1>
-      <form className="auth-form" onSubmit={(event) => void submit(event)}>
+      <form
+        key={address}
+        className="auth-form"
+        onSubmit={(event) => void submit(event)}
+      >
         {address ? (
           <>
             <p>
