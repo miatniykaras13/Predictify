@@ -1,0 +1,63 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../generated/prisma"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas  = ["app"]
+}
+
+model User {
+  id           Int       @id @default(autoincrement())
+  email        String    @unique @db.VarChar(254)
+  displayName  String    @unique @map("display_name") @db.VarChar(50)
+  passwordHash String    @map("password_hash")
+  role         String    @default("user") @db.VarChar(16)
+  avatarKey    String?   @map("avatar_key") @db.VarChar(255)
+  createdAt    DateTime  @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  sessions     Session[]
+
+  @@map("users")
+  @@schema("app")
+}
+
+model RegistrationRequest {
+  email        String   @id @db.VarChar(254)
+  displayName  String   @map("display_name") @db.VarChar(50)
+  passwordHash String   @map("password_hash")
+  codeDigest   String   @map("code_digest")
+  expiresAt    DateTime @map("expires_at") @db.Timestamptz(6)
+  attempts     Int      @default(0) @db.SmallInt
+  sentAt       DateTime @default(dbgenerated("clock_timestamp()")) @map("sent_at") @db.Timestamptz(6)
+
+  @@index([expiresAt], map: "registration_expiry")
+  @@map("registration_requests")
+  @@schema("app")
+}
+
+model Session {
+  id               String    @id @db.Uuid
+  userId           Int       @map("user_id")
+  user             User      @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  refreshTokenHash String    @map("refresh_token_hash")
+  createdAt        DateTime  @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  expiresAt        DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  @@index([userId], map: "sessions_user")
+  @@map("sessions")
+  @@schema("app")
+}
+
+model AuthAttempt {
+  id     BigInt   @id @default(autoincrement())
+  bucket String
+  at     DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+
+  @@index([bucket, at], map: "attempts_bucket")
+  @@index([at], map: "attempts_time")
+  @@map("auth_attempts")
+  @@schema("app")
+}

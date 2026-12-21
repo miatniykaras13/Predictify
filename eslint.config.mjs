@@ -6,7 +6,12 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig([
-  globalIgnores(['**/dist/', '**/build/', '**/coverage/']),
+  globalIgnores([
+    'backend/generated/',
+    '**/dist/',
+    '**/build/',
+    '**/coverage/',
+  ]),
   js.configs.recommended,
   {
     files: ['frontend/**/*.{ts,tsx,mts,cts}', 'backend/**/*.{ts,mts,cts}'],

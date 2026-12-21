@@ -7,26 +7,33 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc -p tsconfig.json",
-    "start": "node dist/server.js",
+    "start": "node dist/src/server.js",
     "lint": "eslint .",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "migrate:up": "node-pg-migrate up -m migrations --database-url-var DATABASE_URL",
-    "migrate:down": "node-pg-migrate down -m migrations --database-url-var DATABASE_URL",
-    "migrate:create": "node-pg-migrate create -m migrations",
-    "db:reset": "npm run migrate:down -- --count 999 && npm run migrate:up"
+    "test": "vitest run --exclude dist",
+    "test:watch": "vitest --exclude dist",
+    "migrate:up": "prisma migrate deploy",
+    "migrate:create": "prisma migrate dev --create-only --name",
+    "db:reset": "prisma migrate reset",
+    "postinstall": "prisma generate",
+    "db:generate": "prisma generate"
   },
   "dependencies": {
+    "@fastify/cookie": "^11.1.6",
     "@fastify/sensible": "^6.0.3",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
+    "argon2": "^0.45.3",
     "dotenv": "^17.2.3",
     "fastify": "^5.6.2",
-    "pg": "^8.16.3"
+    "jose": "^6.3.1",
+    "nodemailer": "^10.6.9",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",
-    "@types/pg": "^8.15.5",
+    "@types/nodemailer": "^8.0.2",
     "eslint": "^9.39.1",
-    "node-pg-migrate": "^8.0.0",
+    "prisma": "^7.10.1",
     "tsx": "^4.20.6",
     "typescript": "^5.9.3",
     "vitest": "^4.0.13"

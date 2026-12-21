@@ -1,28 +1,55 @@
-import Fastify from "fastify";
-import sensible from "@fastify/sensible";
-import { healthRoutes } from "./routes/health.js";
+import Fastify from 'fastify';
+import sensible from '@fastify/sensible';
+import { healthRoutes } from './routes/health.js';
 
-export function buildApp() {
+import cookie from '@fastify/cookie';
+import { ZodError } from 'zod';
+import { AuthError } from './auth/db.js';
+import { authConfig } from './auth/config.js';
+import { authRoutes } from './routes/auth.js';
+
+export function buildApp(config = authConfig()) {
   const app = Fastify({
-    logger: true,
+    logger: process.env.NODE_ENV !== 'test',
     ajv: { customOptions: { removeAdditional: false } },
   });
-
+  app.decorate('auth', config);
   app.register(sensible);
-  app.register(healthRoutes, { prefix: "/api" });
-
+  app.register(cookie);
+  app.register(healthRoutes, { prefix: '/api' });
+  app.register(authRoutes, { prefix: '/api' });
   app.setErrorHandler((error, request, reply) => {
-    request.log.error({ error }, "unhandled request error");
-    const statusCode =
-      error.statusCode && error.statusCode >= 400 ? error.statusCode : 500;
-    return reply.code(statusCode).send({
-      error:
-        statusCode === 500
-          ? "INTERNAL_SERVER_ERROR"
-          : (error.code ?? "REQUEST_ERROR"),
-      message: statusCode === 500 ? "Internal server error" : error.message,
+    if (error instanceof AuthError) {
+      if (error.retryAfter) reply.header('Retry-After', error.retryAfter);
+      return reply
+        .code(error.statusCode)
+        .send({ error: error.code, message: error.message });
+    }
+    if (
+      error instanceof ZodError ||
+      (error instanceof Error &&
+        'statusCode' in error &&
+        error.statusCode === 400)
+    )
+      return reply.code(400).send({
+        error: 'VALIDATION_ERROR',
+        message: 'Проверьте данные запроса.',
+      });
+    if (
+      error instanceof Error &&
+      'statusCode' in error &&
+      typeof error.statusCode === 'number' &&
+      error.statusCode >= 400 &&
+      error.statusCode < 500
+    )
+      return reply
+        .code(error.statusCode)
+        .send({ error: 'REQUEST_ERROR', message: 'Запрос отклонён.' });
+    request.log.error('Unhandled request error');
+    return reply.code(500).send({
+      error: 'INTERNAL_SERVER_ERROR',
+      message: 'Internal server error',
     });
   });
-
   return app;
 }
