@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link, Navigate } from 'react-router';
+import { Link, Navigate, useLocation } from 'react-router';
 import { ApiError, apiRequest } from '../../shared/api/apiRequest';
 import { Button, LoadingState, TextField } from '../../shared/ui';
 import { session } from './session';
@@ -24,6 +24,7 @@ function formError(error: unknown): string {
 }
 
 export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
+  const location = useLocation();
   const registration = mode === 'register';
   const status = useSessionStatus();
   const [address, setAddress] = useState('');
@@ -213,7 +214,13 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
       {registration ? (
         <Link to="/login">Уже есть аккаунт? Войти</Link>
       ) : (
-        <Link to="/register">Создать аккаунт</Link>
+        <>
+          {location.state?.reset && (
+            <p role="status">Пароль изменён. Войдите снова.</p>
+          )}
+          <Link to="/forgot-password">Забыли пароль?</Link>
+          <Link to="/register">Создать аккаунт</Link>
+        </>
       )}
     </section>
   );

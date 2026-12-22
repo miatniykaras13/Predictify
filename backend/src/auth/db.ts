@@ -23,11 +23,13 @@ export function limited(seconds: number) {
 
 // Serialize each rolling window across API instances. Count attempts even on failed verification.
 export async function limit(
-  action: 'send' | 'verify' | 'login' | 'refresh',
+  action: 'recover' | 'reset' | 'send' | 'verify' | 'login' | 'refresh',
   ip: string,
   email?: string,
 ) {
   const [ipMax, emailMax] = {
+    recover: [30, 5],
+    reset: [150, 25],
     send: [30, 5],
     verify: [150, 25],
     login: [150, 30],
@@ -45,11 +47,16 @@ export async function limit(
       const now = Date.now();
       const stats = await db.authAttempt.aggregate({
         where: { bucket, at: { gt: new Date(now - hour) } },
+        _max: { at: true },
         _count: true,
         _min: { at: true },
       });
       if (stats._count >= max && stats._min.at)
         throw limited((stats._min.at.getTime() + hour - now) / 1000);
+      if (action === 'recover' && key.startsWith('email:') && stats._max.at) {
+        const remaining = stats._max.at.getTime() + 60000 - now;
+        if (remaining > 0) throw limited(remaining / 1000);
+      }
       await db.authAttempt.create({ data: { bucket } });
     }
     await record('ip:' + ip, ipMax);

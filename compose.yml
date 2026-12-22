@@ -31,6 +31,11 @@ services:
       ACCESS_SECRET: ${ACCESS_SECRET:?Set ACCESS_SECRET in .env}
       REFRESH_SECRET: ${REFRESH_SECRET:?Set REFRESH_SECRET in .env}
       CODE_SECRET: ${CODE_SECRET:?Set CODE_SECRET in .env}
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_PUBLIC_ENDPOINT: http://localhost:${MINIO_API_PORT:-9000}
+      MINIO_ACCESS_KEY: '${MINIO_ROOT_USER:-predictify}'
+      MINIO_SECRET_KEY: '${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}'
+      MINIO_BUCKET: predictify-avatars
       SMTP_HOST: mailpit
       SMTP_PORT: '1025'
       SMTP_FROM: no-reply@predictify.test
@@ -89,6 +94,7 @@ services:
 
   mailpit:
     image: axllent/mailpit:v1.27
+    command: [--smtp-disable-rdns]
     ports:
       - '1025:1025'
       - '8025:8025'
