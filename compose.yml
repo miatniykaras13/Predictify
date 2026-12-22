@@ -10,12 +10,12 @@ services:
     environment:
       API_PROXY_TARGET: http://backend:3000
     ports:
-      - '127.0.0.1:5173:5173'
+      - '5173:5173'
     depends_on:
       backend:
         condition: service_healthy
     healthcheck:
-      test: ['CMD', 'curl', '--fail', '--silent', 'http://127.0.0.1:5173/']
+      test: ['CMD', 'curl', '--fail', '--silent', 'http://localhost:5173/']
       interval: 5s
       timeout: 3s
       retries: 10
@@ -35,7 +35,7 @@ services:
       SMTP_PORT: '1025'
       SMTP_FROM: no-reply@predictify.test
     ports:
-      - '127.0.0.1:3000:3000'
+      - '3000:3000'
     depends_on:
       mailpit:
         condition: service_healthy
@@ -45,7 +45,7 @@ services:
         condition: service_completed_successfully
     healthcheck:
       test:
-        ['CMD', 'curl', '--fail', '--silent', 'http://127.0.0.1:3000/api/ready']
+        ['CMD', 'curl', '--fail', '--silent', 'http://localhost:3000/api/ready']
       interval: 5s
       timeout: 3s
       retries: 10
@@ -68,7 +68,7 @@ services:
       POSTGRES_USER: predictify
       POSTGRES_PASSWORD: '${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}'
     ports:
-      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
+      - '${POSTGRES_PORT:-5432}:5432'
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -77,7 +77,7 @@ services:
           'CMD',
           'pg_isready',
           '-h',
-          '127.0.0.1',
+          'localhost',
           '-U',
           'predictify',
           '-d',
@@ -90,8 +90,8 @@ services:
   mailpit:
     image: axllent/mailpit:v1.27
     ports:
-      - '127.0.0.1:1025:1025'
-      - '127.0.0.1:8025:8025'
+      - '1025:1025'
+      - '8025:8025'
 
   minio:
     image: ghcr.io/coollabsio/minio:RELEASE.2025-10-15T17-29-55Z@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9
@@ -100,8 +100,8 @@ services:
       MINIO_ROOT_USER: '${MINIO_ROOT_USER:-predictify}'
       MINIO_ROOT_PASSWORD: '${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}'
     ports:
-      - '127.0.0.1:${MINIO_API_PORT:-9000}:9000'
-      - '127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001'
+      - '${MINIO_API_PORT:-9000}:9000'
+      - '${MINIO_CONSOLE_PORT:-9001}:9001'
     volumes:
       - minio_data:/data
     healthcheck:
