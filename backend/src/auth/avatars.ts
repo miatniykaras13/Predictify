@@ -1,4 +1,4 @@
-import { Client } from 'minio';
+import { client } from '../storage.js';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -10,20 +10,6 @@ const bucket = process.env.MINIO_BUCKET || 'predictify-avatars';
 const prefix = 'avatars/';
 const unavailable = () =>
   new AuthError(503, 'SERVICE_UNAVAILABLE', 'Хранилище недоступно.');
-function client(endpoint = process.env.MINIO_ENDPOINT) {
-  const { MINIO_ACCESS_KEY: accessKey, MINIO_SECRET_KEY: secretKey } =
-    process.env;
-  if (!endpoint || !accessKey || !secretKey) throw unavailable();
-  const u = new URL(endpoint);
-  return new Client({
-    endPoint: u.hostname,
-    port: Number(u.port) || undefined,
-    useSSL: u.protocol === 'https:',
-    accessKey,
-    secretKey,
-    region: 'us-east-1',
-  });
-}
 export async function avatarUrl(key: string | null) {
   if (!key) return null;
   return client(process.env.MINIO_PUBLIC_ENDPOINT).presignedGetObject(

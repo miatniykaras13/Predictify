@@ -1,0 +1,122 @@
+import type { Prisma } from '../../generated/prisma/client.js';
+import type { Actor } from '../auth/sessions.js';
+import { unauthenticated } from '../auth/sessions.js';
+import { prisma } from '../db/prisma.js';
+import { HttpError } from '../http/errors.js';
+
+export const EVENT_STATUSES = [
+  'draft',
+  'open',
+  'awaiting_result',
+  'calculating',
+  'completed',
+  'cancelled',
+] as const;
+export type EventStatus = (typeof EVENT_STATUSES)[number];
+
+export type CatalogQuery = {
+  search?: string;
+  categoryId?: number;
+  status?: EventStatus;
+  scope?: 'managed';
+  limit: number;
+  offset: number;
+};
+
+const summary = {
+  id: true,
+  question: true,
+  category: { select: { id: true, name: true } },
+  status: true,
+  imageKey: true,
+  updatedAt: true,
+  publishedAt: true,
+  closesAt: true,
+  closedAt: true,
+  expectedResultAt: true,
+} satisfies Prisma.EventSelect;
+
+const outcomes = {
+  orderBy: { position: 'asc' },
+  select: { id: true, name: true, position: true },
+} as const;
+function withImage<T extends { id: number; imageKey: string | null }>(
+  event: T,
+  origin: string,
+) {
+  const { imageKey, ...fields } = event;
+  return {
+    ...fields,
+    imageUrl: imageKey ? `${origin}/api/events/${event.id}/image` : null,
+  };
+}
+
+export async function listEvents(
+  actor: Actor | null,
+  query: CatalogQuery,
+  origin: string,
+) {
+  if (query.scope === 'managed') {
+    if (!actor) throw unauthenticated();
+    // Without category assignments (#8), only admins have verified access.
+    if (actor.role !== 'admin')
+      throw new HttpError(403, 'FORBIDDEN', 'Недостаточно полномочий.');
+  } else if (query.status === 'draft')
+    throw new HttpError(
+      400,
+      'VALIDATION_ERROR',
+      'Черновики доступны только в панели управления.',
+    );
+  const where: Prisma.EventWhereInput = {
+    status: query.status ?? { not: 'draft' },
+  };
+  if (query.categoryId !== undefined) where.categoryId = query.categoryId;
+  if (query.search)
+    where.question = {
+      contains: query.search.replace(/[\\%_]/g, '\\$&'),
+      mode: 'insensitive',
+    };
+  const [total, rows] = await prisma.$transaction(
+    [
+      prisma.event.count({ where }),
+      prisma.event.findMany({
+        where,
+        select: summary,
+        take: query.limit,
+        skip: query.offset,
+        orderBy: [
+          query.status === 'draft'
+            ? { updatedAt: 'desc' }
+            : { publishedAt: 'desc' },
+          { id: 'desc' },
+        ],
+      }),
+    ],
+    { isolationLevel: 'RepeatableRead' },
+  );
+  return { items: rows.map((row) => withImage(row, origin)), total };
+}
+
+export function visibleEvent(actor: Actor | null, id: number) {
+  return actor?.role === 'admin' ? { id } : { id, status: { not: 'draft' } };
+}
+
+export async function getEvent(
+  actor: Actor | null,
+  id: number,
+  origin: string,
+) {
+  const event = await prisma.event.findUnique({
+    where: visibleEvent(actor, id),
+    select: {
+      ...summary,
+      description: true,
+      criteria: true,
+      verificationSource: true,
+      clarification: true,
+      outcomes,
+    },
+  });
+  if (!event) throw new HttpError(404, 'NOT_FOUND', 'Событие не найдено.');
+  return { ...withImage(event, origin), result: null };
+}

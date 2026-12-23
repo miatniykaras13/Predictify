@@ -1,16 +1,8 @@
+import { HttpError } from '../http/errors.js';
 import { prisma } from '../db/prisma.js';
 import { createHash } from 'node:crypto';
 
-export class AuthError extends Error {
-  constructor(
-    readonly statusCode: number,
-    readonly code: string,
-    message: string,
-    readonly retryAfter?: number,
-  ) {
-    super(message);
-  }
-}
+export class AuthError extends HttpError {}
 
 export function limited(seconds: number) {
   return new AuthError(

@@ -4,7 +4,7 @@ import { Button } from '../../shared/ui';
 import { session } from './session';
 import { useSessionStatus } from './useSessionStatus';
 
-export function AuthNavigation() {
+export function AuthNavigation({ isAdmin }: { isAdmin: boolean }) {
   const status = useSessionStatus();
   const [logoutError, setLogoutError] = useState(false);
 
@@ -18,6 +18,7 @@ export function AuthNavigation() {
   if (status === 'signed-in' || status === 'signing-out' || logoutError) {
     return (
       <>
+        {isAdmin && <NavLink to="/admin/categories">Категории</NavLink>}
         <NavLink to="/profile">Профиль</NavLink>
         <Button
           variant="secondary"
