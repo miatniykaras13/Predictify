@@ -1,5 +1,5 @@
 import { ModeratorsPage } from '../features/moderators/ModeratorsPage';
-import { DraftEditorPage } from '../features/manage/DraftEditorPage';
+import { EventEditorPage } from '../features/manage/EventEditorPage';
 import { ManageEventsPage } from '../features/manage/ManageEventsPage';
 import { RecoveryPage, ProfilePage } from '../features/auth/Account';
 import { lazy, Suspense } from 'react';
@@ -26,7 +26,7 @@ export function AppRoutes() {
         <Route path="admin/moderators" element={<ModeratorsPage />} />
         <Route path="admin/categories" element={<CategoriesPage />} />
         <Route path="admin/events" element={<ManageEventsPage />} />
-        <Route path="admin/events/:eventId" element={<DraftEditorPage />} />
+        <Route path="admin/events/:eventId" element={<EventEditorPage />} />
         <Route path="leaderboard" element={<LeaderboardPage />} />
         <Route path="profile" element={<ProfilePage />} />
         <Route path="forgot-password" element={<RecoveryPage key="forgot" />} />

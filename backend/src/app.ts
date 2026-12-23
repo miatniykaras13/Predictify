@@ -10,6 +10,7 @@ import { authRoutes } from './routes/auth.js';
 import { categoryRoutes } from './routes/categories.js';
 import { eventRoutes } from './routes/events.js';
 import { outcomeRoutes } from './routes/outcomes.js';
+import { auditRoutes } from './routes/audit.js';
 import { HttpError } from './http/errors.js';
 
 export function buildApp(config = authConfig()) {
@@ -26,6 +27,7 @@ export function buildApp(config = authConfig()) {
   app.register(categoryRoutes, { prefix: '/api' });
   app.register(eventRoutes, { prefix: '/api' });
   app.register(outcomeRoutes, { prefix: '/api' });
+  app.register(auditRoutes, { prefix: '/api' });
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof HttpError) {
       if (error.retryAfter) reply.header('Retry-After', error.retryAfter);

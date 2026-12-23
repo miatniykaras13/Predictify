@@ -560,3 +560,20 @@ h2 {
 .editor-section .outcome-card .field {
   flex: 1 1 16rem;
 }
+
+.event-history {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.event-history__meta {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.event-history__changes {
+  margin-top: 0.25rem;
+  overflow-wrap: anywhere;
+}

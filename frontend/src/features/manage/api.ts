@@ -14,6 +14,24 @@ export type DraftFields = {
 
 export type OutcomeRef = { id: number; name: string; position: number };
 
+export type AuditEntry = {
+  id: number;
+  occurredAt: string;
+  actorUserId: number | null;
+  action: string;
+  targetType: string;
+  targetId: number;
+  categoryId: number | null;
+  reason: string | null;
+  before: unknown;
+  after: unknown;
+};
+
+export type PublishedTextFields = {
+  question?: string | null;
+  description?: string | null;
+};
+
 export function getManagedEvents(
   query: { status?: string; limit?: number } = {},
   signal?: AbortSignal,
@@ -43,6 +61,36 @@ export const publishEvent = (eventId: number) =>
   session.request<EventDetails>(`/events/${eventId}/publish`, {
     method: 'POST',
   });
+
+export const updatePublishedText = (
+  eventId: number,
+  json: PublishedTextFields,
+) =>
+  session.request<EventDetails>(`/events/${eventId}/description`, {
+    method: 'PATCH',
+    json,
+  });
+
+export async function getEventHistory(
+  eventId: number,
+  signal?: AbortSignal,
+): Promise<AuditEntry[]> {
+  const items: AuditEntry[] = [];
+  while (true) {
+    const params = new URLSearchParams({
+      targetType: 'event',
+      targetId: String(eventId),
+      limit: '100',
+      offset: String(items.length),
+    });
+    const page = await session.request<{ items: AuditEntry[]; total: number }>(
+      `/audit-logs?${params}`,
+      { signal },
+    );
+    items.push(...page.items);
+    if (!page.items.length || items.length >= page.total) return items;
+  }
+}
 
 export const addOutcome = (eventId: number, name: string) =>
   session.request<OutcomeRef>(`/events/${eventId}/outcomes`, {

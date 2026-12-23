@@ -18,6 +18,10 @@ export type DraftInput = {
   verificationSource?: string | null;
 };
 export type OutcomeInput = { name?: string; position?: number };
+export type PublishedTextInput = {
+  question?: string | null;
+  description?: string | null;
+};
 
 const LIMITS = {
   question: 500,
@@ -544,6 +548,54 @@ export function createEventsService(db: Prisma.TransactionClient) {
         before: { ...outcomeSnapshot(current), authorId: event.authorId },
         after: Prisma.DbNull,
       });
+    },
+
+    updatePublishedText: async (
+      actor: Actor,
+      eventId: number,
+      input: PublishedTextInput,
+    ) => {
+      const event = await lockEvent(db, eventId);
+      if (!event) throw notFound();
+      if (event.status === 'draft') {
+        requireDraftAccess(actor, event);
+        throw conflict('Черновик изменяется через PATCH /api/events/{id}.');
+      }
+      requireCategoryAccess(actor, event.categoryId);
+      if (input.question === undefined && input.description === undefined)
+        throw invalid('Укажите question или description.');
+      let question = event.question;
+      if (input.question !== undefined) {
+        question = optionalText(input.question, LIMITS.question) ?? null;
+        if (!question) throw invalid('Вопрос не может быть пустым.');
+      }
+      const description =
+        input.description === undefined
+          ? event.description
+          : (optionalText(input.description, LIMITS.description) ?? null);
+      if (question === event.question && description === event.description)
+        return event;
+      const updated = await db.event.update({
+        where: { id: eventId },
+        data: { question, description, updatedAt: new Date() },
+        include: { outcomes: { orderBy: { position: 'asc' } } },
+      });
+      const snapshot = (row: EventModel) => ({
+        authorId: row.authorId,
+        status: row.status,
+        question: row.question,
+        description: row.description,
+      });
+      await audit({
+        actor,
+        action: 'event.updated',
+        targetType: 'event',
+        targetId: eventId,
+        categoryId: event.categoryId,
+        before: snapshot(event),
+        after: snapshot(updated),
+      });
+      return updated;
     },
 
     checkImageAccess: async (actor: Actor, eventId: number) => {

@@ -37,6 +37,15 @@ const draftInput = z.strictObject({
   verificationSource: z.string().max(1000).nullable().optional(),
 });
 const outcomeInput = z.strictObject({ name: z.string().max(200) });
+const publishedTextInput = z
+  .strictObject({
+    question: z.string().max(500).nullable().optional(),
+    description: z.string().max(4000).nullable().optional(),
+  })
+  .refine(
+    (body) => body.question !== undefined || body.description !== undefined,
+    { message: 'Укажите question или description.' },
+  );
 
 export async function eventRoutes(app: FastifyInstance): Promise<void> {
   await app.register(multipart);
@@ -124,6 +133,17 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
         request.log.warn('Event image cleanup failed'),
       );
     return reply.code(204).send();
+  });
+
+  app.patch('/events/:eventId/description', async (request) => {
+    const { eventId } = idParam.parse(request.params);
+    const body = publishedTextInput.parse(request.body);
+    const actor = await prisma.$transaction(async (db) => {
+      const actor = await requireActor(request, db, { lockUser: true });
+      await createEventsService(db).updatePublishedText(actor, eventId, body);
+      return actor;
+    });
+    return getEvent(actor, eventId, app.auth.origin);
   });
 
   app.post('/events/:eventId/publish', async (request) => {
