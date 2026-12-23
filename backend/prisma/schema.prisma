@@ -18,7 +18,6 @@ model User {
   avatarKey    String?           @map("avatar_key") @db.VarChar(255)
   createdAt    DateTime          @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
   sessions     Session[]
-  events       Event[]
   recovery     PasswordRecovery?
 
   @@map("users")
@@ -64,75 +63,6 @@ model AuthAttempt {
   @@schema("app")
 }
 
-model Category {
-  id             Int       @id @default(autoincrement())
-  name           String    @db.VarChar(200)
-  normalizedName String    @unique @map("normalized_name") @db.VarChar(200)
-  description    String?   @db.Text
-  archivedAt     DateTime? @map("archived_at") @db.Timestamptz(6)
-  events         Event[]
-
-  @@map("categories")
-  @@schema("app")
-}
-
-model Event {
-  id                 Int       @id @default(autoincrement())
-  authorId           Int       @map("author_id")
-  author             User      @relation(fields: [authorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  categoryId         Int       @map("category_id")
-  category           Category  @relation(fields: [categoryId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  status             String    @default("draft") @db.VarChar(16)
-  question           String?   @db.Text
-  description        String?   @db.Text
-  clarification      String?   @db.Text
-  criteria           String?   @db.Text
-  verificationSource String?   @map("verification_source") @db.Text
-  closesAt           DateTime? @map("closes_at") @db.Timestamptz(6)
-  expectedResultAt   DateTime? @map("expected_result_at") @db.Timestamptz(6)
-  imageKey           String?   @map("image_key") @db.VarChar(255)
-  createdAt          DateTime  @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime  @default(dbgenerated("clock_timestamp()")) @map("updated_at") @db.Timestamptz(6)
-  publishedAt        DateTime? @map("published_at") @db.Timestamptz(6)
-  closedAt           DateTime? @map("closed_at") @db.Timestamptz(6)
-  outcomes           Outcome[]
-
-  @@index([categoryId, status, publishedAt], map: "events_category_status_published")
-  @@index([status, closesAt], map: "events_open_closes")
-  @@map("events")
-  @@schema("app")
-}
-
-model Outcome {
-  id             Int    @id @default(autoincrement())
-  eventId        Int    @map("event_id")
-  event          Event  @relation(fields: [eventId], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  name           String @db.Text
-  normalizedName String @map("normalized_name") @db.Text
-  position       Int
-
-  @@unique([eventId, position], map: "outcomes_event_position_key")
-  @@unique([eventId, normalizedName], map: "outcomes_event_name_key")
-  @@unique([eventId, id], map: "outcomes_event_id_key")
-  @@map("outcomes")
-  @@schema("app")
-}
-
-model AuditLog {
-  id          Int       @id @default(autoincrement())
-  occurredAt  DateTime  @default(dbgenerated("clock_timestamp()")) @map("occurred_at") @db.Timestamptz(6)
-  actorUserId Int?      @map("actor_user_id")
-  action      String    @db.VarChar(64)
-  targetType  String    @map("target_type") @db.VarChar(32)
-  targetId    Int       @map("target_id")
-  categoryId  Int?      @map("category_id")
-  reason      String?   @db.Text
-  before      Json?     @db.JsonB
-  after       Json?     @db.JsonB
-
-  @@index([targetType, targetId, occurredAt], map: "audit_target")
-  @@index([categoryId, occurredAt], map: "audit_category")
-  @@map("audit_logs")
 model PasswordRecovery {
   userId     Int      @id @map("user_id")
   user       User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)

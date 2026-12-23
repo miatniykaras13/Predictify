@@ -18,7 +18,6 @@ export function AuthNavigation() {
   if (status === 'signed-in' || status === 'signing-out' || logoutError) {
     return (
       <>
-        <NavLink to="/admin/categories">Категории</NavLink>
         <NavLink to="/profile">Профиль</NavLink>
         <Button
           variant="secondary"

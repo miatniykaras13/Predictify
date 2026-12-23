@@ -7,9 +7,6 @@ import { ZodError } from 'zod';
 import { AuthError } from './auth/db.js';
 import { authConfig } from './auth/config.js';
 import { authRoutes } from './routes/auth.js';
-import { categoryRoutes } from './routes/categories.js';
-import { eventRoutes } from './routes/events.js';
-import { HttpError } from './http/errors.js';
 
 export function buildApp(config = authConfig()) {
   const app = Fastify({
@@ -21,14 +18,7 @@ export function buildApp(config = authConfig()) {
   app.register(cookie);
   app.register(healthRoutes, { prefix: '/api' });
   app.register(authRoutes, { prefix: '/api' });
-  app.register(categoryRoutes, { prefix: '/api' });
-  app.register(eventRoutes, { prefix: '/api' });
   app.setErrorHandler((error, request, reply) => {
-    if (error instanceof HttpError) {
-      return reply
-        .code(error.statusCode)
-        .send({ error: error.code, message: error.message });
-    }
     if (error instanceof AuthError) {
       if (error.retryAfter) reply.header('Retry-After', error.retryAfter);
       return reply
