@@ -19,6 +19,7 @@ export function AuthNavigation({ isAdmin }: { isAdmin: boolean }) {
     return (
       <>
         {isAdmin && <NavLink to="/admin/categories">Категории</NavLink>}
+        {isAdmin && <NavLink to="/admin/moderators">Модераторы</NavLink>}
         <NavLink to="/profile">Профиль</NavLink>
         <Button
           variant="secondary"

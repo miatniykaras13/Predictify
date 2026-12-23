@@ -1,3 +1,4 @@
+import { ModeratorsPage } from '../features/moderators/ModeratorsPage';
 import { RecoveryPage, ProfilePage } from '../features/auth/Account';
 import { lazy, Suspense } from 'react';
 import { Link, Navigate, Route, Routes } from 'react-router';
@@ -20,6 +21,7 @@ export function AppRoutes() {
         <Route index element={<Navigate to="/events" replace />} />
         <Route path="events" element={<CatalogPage />} />
         <Route path="events/:eventId" element={<EventPage />} />
+        <Route path="admin/moderators" element={<ModeratorsPage />} />
         <Route path="admin/categories" element={<CategoriesPage />} />
         <Route path="leaderboard" element={<LeaderboardPage />} />
         <Route path="profile" element={<ProfilePage />} />

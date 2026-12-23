@@ -1,3 +1,4 @@
+import { ModeratorProfile } from '../moderators/ModeratorsPage';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router';
 import { Button, TextField, LoadingState } from '../../shared/ui';
@@ -202,7 +203,13 @@ export function RecoveryPage({ reset = false }: { reset?: boolean }) {
   );
 }
 
-type Profile = { displayName: string; email: string; avatarUrl: string | null };
+type Profile = {
+  role: string;
+  categoryIds: number[];
+  displayName: string;
+  email: string;
+  avatarUrl: string | null;
+};
 export function ProfilePage() {
   const status = useSessionStatus();
   if (status === 'checking' || status === 'signing-out')
@@ -242,6 +249,7 @@ function Settings({ path }: { path: string }) {
     <section className="auth-panel">
       <h1>Профиль</h1>
       <p>{user.email}</p>
+      {user.role === 'moderator' && <ModeratorProfile ids={user.categoryIds} />}
       {url && !broken ? (
         <img
           key={url + retried}
