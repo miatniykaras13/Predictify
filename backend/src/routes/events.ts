@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import multipart from '@fastify/multipart';
 import { z } from 'zod';
+import { requireCategoryAccess } from '../access.js';
 import { getOptionalActor, requireActor } from '../auth/sessions.js';
 import { prisma } from '../db/prisma.js';
 import {
@@ -37,6 +38,21 @@ const draftInput = z.strictObject({
   verificationSource: z.string().max(1000).nullable().optional(),
 });
 const outcomeInput = z.strictObject({ name: z.string().max(200) });
+
+function snapshotAuthor(value: unknown): number | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const authorId = (value as { authorId?: unknown }).authorId;
+  return typeof authorId === 'number' ? authorId : null;
+}
+const publishedTextInput = z
+  .strictObject({
+    question: z.string().max(500).nullable().optional(),
+    description: z.string().max(4000).nullable().optional(),
+  })
+  .refine(
+    (body) => body.question !== undefined || body.description !== undefined,
+    { message: 'Укажите question или description.' },
+  );
 
 export async function eventRoutes(app: FastifyInstance): Promise<void> {
   await app.register(multipart);
@@ -86,6 +102,69 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
       .send(await readImage(event.imageKey));
   });
 
+  app.get('/events/:eventId/history', async (request) => {
+    const { eventId } = idParam.parse(request.params);
+    const actor = await requireActor(request);
+    if (actor.role === 'user')
+      throw new HttpError(403, 'FORBIDDEN', 'Недостаточно полномочий.');
+    const [event, rows] = await Promise.all([
+      prisma.event.findUnique({
+        where: { id: eventId },
+        select: { id: true, authorId: true, categoryId: true, status: true },
+      }),
+      prisma.auditLog.findMany({
+        where: { targetType: 'event', targetId: eventId },
+        orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
+        select: {
+          id: true,
+          occurredAt: true,
+          actorUserId: true,
+          action: true,
+          targetType: true,
+          targetId: true,
+          categoryId: true,
+          reason: true,
+          before: true,
+          after: true,
+        },
+      }),
+    ]);
+    if (!event) {
+      if (!rows.length)
+        throw new HttpError(404, 'NOT_FOUND', 'Событие не найдено.');
+      const authorId = rows
+        .flatMap((row) => [
+          snapshotAuthor(row.after),
+          snapshotAuthor(row.before),
+        ])
+        .find((value) => value !== null);
+      const ownDraft =
+        actor.role === 'moderator' &&
+        authorId === actor.userId &&
+        rows.every(
+          (row) =>
+            row.categoryId !== null &&
+            actor.categoryIds.includes(row.categoryId),
+        );
+      if (actor.role !== 'admin' && !ownDraft)
+        throw new HttpError(404, 'NOT_FOUND', 'Событие не найдено.');
+    } else if (event.status === 'draft') {
+      const ownDraft =
+        actor.role === 'moderator' &&
+        event.authorId === actor.userId &&
+        actor.categoryIds.includes(event.categoryId);
+      if (actor.role !== 'admin' && !ownDraft)
+        throw new HttpError(404, 'NOT_FOUND', 'Событие не найдено.');
+    } else requireCategoryAccess(actor, event.categoryId);
+    return {
+      items: rows.map((row) => ({
+        ...row,
+        occurredAt: row.occurredAt.toISOString(),
+      })),
+      total: rows.length,
+    };
+  });
+
   app.post('/events', async (request, reply) => {
     const body = draftInput.parse(request.body);
     const { actor, event } = await prisma.$transaction(async (db) => {
@@ -124,6 +203,17 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
         request.log.warn('Event image cleanup failed'),
       );
     return reply.code(204).send();
+  });
+
+  app.patch('/events/:eventId/description', async (request) => {
+    const { eventId } = idParam.parse(request.params);
+    const body = publishedTextInput.parse(request.body);
+    const actor = await prisma.$transaction(async (db) => {
+      const actor = await requireActor(request, db, { lockUser: true });
+      await createEventsService(db).updatePublishedText(actor, eventId, body);
+      return actor;
+    });
+    return getEvent(actor, eventId, app.auth.origin);
   });
 
   app.post('/events/:eventId/publish', async (request) => {

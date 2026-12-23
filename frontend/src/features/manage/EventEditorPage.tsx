@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { getCategories, type Category } from '../categories/api';
-import { statusLabels } from '../catalog/format';
+import { formatDateTime, statusLabels } from '../catalog/format';
 import type { EventDetails } from '../catalog/api';
 import {
   Button,
@@ -16,11 +16,14 @@ import {
   deleteImage,
   deleteOutcome,
   describeManageError,
+  getEventHistory,
   getManagedEvent,
   patchOutcome,
   publishEvent,
   updateDraft,
+  updatePublishedText,
   uploadImage,
+  type AuditEntry,
   type DraftFields,
 } from './api';
 
@@ -35,11 +38,63 @@ function toIso(value: string) {
   return value ? new Date(value).toISOString() : null;
 }
 
-export function DraftEditorPage() {
+function actionLabel(action: string) {
+  switch (action) {
+    case 'draft.created':
+      return 'Черновик создан';
+    case 'draft.updated':
+      return 'Черновик изменён';
+    case 'event.published':
+      return 'Событие опубликовано';
+    case 'event.updated':
+      return 'Изменён текст события';
+    case 'event.image.updated':
+      return 'Изображение добавлено или заменено';
+    case 'event.image.deleted':
+      return 'Изображение удалено';
+    default:
+      return action;
+  }
+}
+
+function textSnapshot(value: unknown) {
+  if (!value || typeof value !== 'object') return null;
+  const record = value as { question?: unknown; description?: unknown };
+  return {
+    question: typeof record.question === 'string' ? record.question : null,
+    description:
+      typeof record.description === 'string' ? record.description : null,
+  };
+}
+
+function HistoryChanges({ entry }: { entry: AuditEntry }) {
+  if (entry.action !== 'event.updated') return null;
+  const before = textSnapshot(entry.before);
+  const after = textSnapshot(entry.after);
+  if (!before || !after) return null;
+  return (
+    <ul className="event-history__changes">
+      {before.question !== after.question && (
+        <li>
+          Вопрос: «{before.question ?? '—'}» → «{after.question ?? '—'}»
+        </li>
+      )}
+      {before.description !== after.description && (
+        <li>
+          Пояснение: «{before.description ?? '—'}» → «{after.description ?? '—'}
+          »
+        </li>
+      )}
+    </ul>
+  );
+}
+
+export function EventEditorPage() {
   const { eventId = '' } = useParams();
   const navigate = useNavigate();
   const [event, setEvent] = useState<EventDetails | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [history, setHistory] = useState<AuditEntry[]>([]);
   const [kind, setKind] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
@@ -54,43 +109,59 @@ export function DraftEditorPage() {
     closesAt: '',
     expectedResultAt: '',
   });
+  const [publishedForm, setPublishedForm] = useState({
+    question: '',
+    description: '',
+  });
   const [outcomeNames, setOutcomeNames] = useState<Record<number, string>>({});
   const [outcomeName, setOutcomeName] = useState('');
 
-  const load = useCallback(async () => {
-    setKind('loading');
-    setError('');
-    try {
-      const controller = new AbortController();
-      const [card, list] = await Promise.all([
-        getManagedEvent(eventId, controller.signal),
-        getCategories(controller.signal),
-      ]);
-      setEvent(card);
-      setCategories(list);
-      setForm({
-        categoryId: String(card.category.id),
-        question: card.question ?? '',
-        description: card.description ?? '',
-        criteria: card.criteria ?? '',
-        verificationSource: card.verificationSource ?? '',
-        closesAt: toLocalInput(card.closesAt),
-        expectedResultAt: toLocalInput(card.expectedResultAt),
-      });
-      setOutcomeNames(
-        Object.fromEntries(
-          card.outcomes.map((outcome) => [outcome.id, outcome.name]),
-        ),
-      );
-      setKind('ready');
-    } catch (cause) {
-      setError(describeManageError(cause));
-      setKind('error');
-    }
-  }, [eventId]);
+  const load = useCallback(
+    async (signal: AbortSignal) => {
+      setKind('loading');
+      setError('');
+      try {
+        const [card, list] = await Promise.all([
+          getManagedEvent(eventId, signal),
+          getCategories(signal),
+        ]);
+        if (signal.aborted) return;
+        setEvent(card);
+        setCategories(list);
+        setForm({
+          categoryId: String(card.category.id),
+          question: card.question ?? '',
+          description: card.description ?? '',
+          criteria: card.criteria ?? '',
+          verificationSource: card.verificationSource ?? '',
+          closesAt: toLocalInput(card.closesAt),
+          expectedResultAt: toLocalInput(card.expectedResultAt),
+        });
+        setPublishedForm({
+          question: card.question ?? '',
+          description: card.description ?? '',
+        });
+        setOutcomeNames(
+          Object.fromEntries(
+            card.outcomes.map((outcome) => [outcome.id, outcome.name]),
+          ),
+        );
+        if (card.status === 'draft') setHistory([]);
+        else setHistory(await getEventHistory(card.id, signal).catch(() => []));
+        if (!signal.aborted) setKind('ready');
+      } catch (cause) {
+        if (signal.aborted) return;
+        setError(describeManageError(cause));
+        setKind('error');
+      }
+    },
+    [eventId],
+  );
 
   useEffect(() => {
-    void load();
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
   }, [load, reloadKey]);
 
   async function run(action: () => Promise<unknown>) {
@@ -98,7 +169,7 @@ export function DraftEditorPage() {
     setError('');
     try {
       await action();
-      await load();
+      await load(new AbortController().signal);
       return true;
     } catch (cause) {
       setError(describeManageError(cause));
@@ -122,8 +193,22 @@ export function DraftEditorPage() {
     await run(() => updateDraft(Number(eventId), body));
   }
 
+  async function savePublished(eventForm: FormEvent<HTMLFormElement>) {
+    eventForm.preventDefault();
+    if (!publishedForm.question.trim()) {
+      setError('Вопрос не может быть пустым.');
+      return;
+    }
+    await run(() =>
+      updatePublishedText(Number(eventId), {
+        question: publishedForm.question.trim(),
+        description: publishedForm.description.trim() || null,
+      }),
+    );
+  }
+
   if (kind === 'loading')
-    return <LoadingState description="Загружаем черновик." />;
+    return <LoadingState description="Загружаем событие." />;
   if (kind === 'error' || !event)
     return (
       <>
@@ -212,7 +297,10 @@ export function DraftEditorPage() {
             label="Источник проверки"
             value={form.verificationSource}
             onChange={(changeEvent) =>
-              setForm({ ...form, verificationSource: changeEvent.target.value })
+              setForm({
+                ...form,
+                verificationSource: changeEvent.target.value,
+              })
             }
             maxLength={1000}
           />
@@ -229,7 +317,10 @@ export function DraftEditorPage() {
             type="datetime-local"
             value={form.expectedResultAt}
             onChange={(changeEvent) =>
-              setForm({ ...form, expectedResultAt: changeEvent.target.value })
+              setForm({
+                ...form,
+                expectedResultAt: changeEvent.target.value,
+              })
             }
           />
           <div className="category-item__actions">
@@ -255,10 +346,70 @@ export function DraftEditorPage() {
           </div>
         </form>
       ) : (
-        <p className="event-details__note">
-          Событие опубликовано. Условия, категория, исходы и срок приёма
-          зафиксированы.
-        </p>
+        <>
+          <form
+            className="draft-form"
+            onSubmit={(formEvent) => void savePublished(formEvent)}
+          >
+            <h2>Уточнение опубликованного события</h2>
+            <p className="event-details__note">
+              Допустимы исправление опечатки в вопросе и изменение пояснения.
+              Категория, исходы, срок приёма, критерии и источник проверки после
+              публикации не меняются.
+            </p>
+            <TextField
+              label="Вопрос"
+              value={publishedForm.question}
+              onChange={(changeEvent) =>
+                setPublishedForm({
+                  ...publishedForm,
+                  question: changeEvent.target.value,
+                })
+              }
+              maxLength={500}
+              required
+            />
+            <Textarea
+              label="Пояснение"
+              value={publishedForm.description}
+              onChange={(changeEvent) =>
+                setPublishedForm({
+                  ...publishedForm,
+                  description: changeEvent.target.value,
+                })
+              }
+              maxLength={4000}
+              rows={3}
+            />
+            <div className="category-item__actions">
+              <Button type="submit" disabled={pending}>
+                Сохранить уточнение
+              </Button>
+              <Link to={`/events/${event.id}`}>Публичная карточка</Link>
+            </div>
+          </form>
+          <section className="editor-section">
+            <h2>Зафиксированные условия</h2>
+            <p>
+              <strong>Категория:</strong> {event.category.name}
+            </p>
+            <p>
+              <strong>Приём прогнозов до:</strong>{' '}
+              {formatDateTime(event.closesAt)}
+            </p>
+            <p>
+              <strong>Ожидаемый результат:</strong>{' '}
+              {formatDateTime(event.expectedResultAt)}
+            </p>
+            <p>
+              <strong>Критерии:</strong> {event.criteria ?? '—'}
+            </p>
+            <p>
+              <strong>Источник проверки:</strong>{' '}
+              {event.verificationSource ?? '—'}
+            </p>
+          </section>
+        </>
       )}
 
       <section className="editor-section">
@@ -408,7 +559,28 @@ export function DraftEditorPage() {
       </section>
 
       {!draft && (
-        <Link to={`/events/${event.id}`}>Открыть публичную карточку</Link>
+        <section className="editor-section">
+          <h2>История изменений</h2>
+          {history.length === 0 ? (
+            <p>Изменений пока нет.</p>
+          ) : (
+            <ol className="event-history">
+              {history.map((entry) => (
+                <li key={entry.id}>
+                  <p className="event-history__meta">
+                    {formatDateTime(entry.occurredAt)}
+                    {entry.actorUserId
+                      ? ` · пользователь #${entry.actorUserId}`
+                      : ''}
+                    {' · '}
+                    {actionLabel(entry.action)}
+                  </p>
+                  <HistoryChanges entry={entry} />
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
       )}
     </>
   );
