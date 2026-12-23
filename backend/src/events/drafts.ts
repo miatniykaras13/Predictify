@@ -136,7 +136,11 @@ function requireImageAccess(
 }
 
 function imageSnapshot(event: EventModel) {
-  return { imageKey: event.imageKey, authorId: event.authorId };
+  return {
+    imageKey: event.imageKey,
+    status: event.status,
+    authorId: event.authorId,
+  };
 }
 
 export function createEventsService(db: Prisma.TransactionClient) {
@@ -567,7 +571,11 @@ export function createEventsService(db: Prisma.TransactionClient) {
         targetId: eventId,
         categoryId: event.categoryId,
         before: imageSnapshot(event),
-        after: { imageKey: key, authorId: event.authorId },
+        after: {
+          imageKey: key,
+          status: event.status,
+          authorId: event.authorId,
+        },
       });
       return { previousKey };
     },
@@ -589,7 +597,11 @@ export function createEventsService(db: Prisma.TransactionClient) {
         targetId: eventId,
         categoryId: event.categoryId,
         before: imageSnapshot(event),
-        after: { imageKey: null, authorId: event.authorId },
+        after: {
+          imageKey: null,
+          status: event.status,
+          authorId: event.authorId,
+        },
       });
       return { previousKey };
     },

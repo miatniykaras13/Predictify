@@ -747,19 +747,26 @@ describe.runIf(process.env.EVENTS_INTEGRATION === '1')(
         ]);
         const [firstLog, secondLog, thirdLog] = imageLogs;
         expect(firstLog).toMatchObject({
-          before: { imageKey: null, authorId: author.userId },
-          after: { imageKey: first.imageKey, authorId: author.userId },
+          before: { imageKey: null, status: 'draft', authorId: author.userId },
+          after: {
+            imageKey: first.imageKey,
+            status: 'draft',
+            authorId: author.userId,
+          },
         });
         expect(secondLog?.before).toEqual({
           imageKey: first.imageKey,
+          status: 'draft',
           authorId: author.userId,
         });
         expect(thirdLog?.after).toEqual({
           imageKey: null,
+          status: 'draft',
           authorId: author.userId,
         });
         expect(thirdLog?.before).toEqual({
           imageKey: second.imageKey,
+          status: 'draft',
           authorId: author.userId,
         });
 
