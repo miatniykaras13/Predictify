@@ -4,7 +4,7 @@ import { prisma } from '../src/db/prisma.js';
 import { app, cleanupTestData, createActor } from './harness.js';
 
 describe.runIf(process.env.EVENTS_INTEGRATION === '1')(
-  'categories on migrated database',
+  'categories and event catalog on migrated database',
   () => {
     afterAll(cleanupTestData);
 
@@ -119,6 +119,110 @@ describe.runIf(process.env.EVENTS_INTEGRATION === '1')(
       expect(audit.some((entry) => entry.reason === 'category_archived')).toBe(
         true,
       );
+    });
+
+    it('filters public events, hides drafts and returns card details', async () => {
+      const admin = await createActor();
+      const tag = randomUUID().slice(0, 6);
+      const cat = await prisma.category.create({
+        data: { name: `Каталог ${tag}`, normalizedName: `каталог ${tag}` },
+      });
+      const other = await prisma.category.create({
+        data: { name: `Другое ${tag}`, normalizedName: `другое ${tag}` },
+      });
+      const published = await prisma.event.create({
+        data: {
+          authorId: admin.userId,
+          categoryId: cat.id,
+          status: 'open',
+          question: `Кто победит? ${tag}`,
+          description: 'Пояснение',
+          criteria: 'Критерии',
+          verificationSource: 'Источник',
+          publishedAt: new Date('2026-12-01T00:00:00Z'),
+          closesAt: new Date('2027-01-01T00:00:00Z'),
+          expectedResultAt: new Date('2027-01-02T00:00:00Z'),
+          outcomes: {
+            create: [
+              { name: 'Да', normalizedName: 'да', position: 1 },
+              { name: 'Нет', normalizedName: 'нет', position: 2 },
+            ],
+          },
+        },
+      });
+      const draft = await prisma.event.create({
+        data: {
+          authorId: admin.userId,
+          categoryId: cat.id,
+          question: `Секретный черновик ${tag}`,
+        },
+      });
+
+      const all = await app.inject({
+        method: 'GET',
+        url: `/api/events?search=${encodeURIComponent(tag)}`,
+      });
+      expect(all.statusCode).toBe(200);
+      expect(all.json().total).toBe(1);
+      expect(all.json().items[0].id).toBe(published.id);
+      expect(all.json().items[0].category.name).toBe(cat.name);
+      expect(all.json().items[0].imageUrl).toBeNull();
+
+      const filtered = await app.inject({
+        method: 'GET',
+        url: `/api/events?search=${encodeURIComponent(tag)}&categoryId=${cat.id}&status=open`,
+      });
+      expect(filtered.json().total).toBe(1);
+
+      const empty = await app.inject({
+        method: 'GET',
+        url: `/api/events?categoryId=${other.id}&status=open`,
+      });
+      expect(empty.json()).toEqual({ items: [], total: 0 });
+
+      const draftPublic = await app.inject({
+        method: 'GET',
+        url: '/api/events?status=draft',
+      });
+      expect(draftPublic.statusCode).toBe(400);
+
+      const notFound = await app.inject({
+        method: 'GET',
+        url: `/api/events/${draft.id}`,
+      });
+      expect(notFound.statusCode).toBe(404);
+
+      const managedDrafts = await app.inject({
+        method: 'GET',
+        url: '/api/events?scope=managed&status=draft&limit=1',
+        headers: admin,
+      });
+      expect(managedDrafts.json().total).toBe(1);
+      expect(managedDrafts.json().items[0].id).toBe(draft.id);
+      expect(managedDrafts.json().items[0].publishedAt).toBeNull();
+
+      const card = await app.inject({
+        method: 'GET',
+        url: `/api/events/${published.id}`,
+      });
+      expect(card.statusCode).toBe(200);
+      expect(card.json().outcomes).toEqual([
+        { id: expect.any(Number), name: 'Да', position: 1 },
+        { id: expect.any(Number), name: 'Нет', position: 2 },
+      ]);
+      expect(card.json().criteria).toBe('Критерии');
+      expect(card.json().verificationSource).toBe('Источник');
+      expect(card.json().result).toBeNull();
+
+      const archivedFilter = await app.inject({
+        method: 'GET',
+        url: '/api/categories?archived=false',
+      });
+      expect(
+        archivedFilter
+          .json()
+          .some((entry: { id: number }) => entry.id === cat.id),
+      ).toBe(true);
     });
   },
 );
