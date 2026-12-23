@@ -20,6 +20,7 @@ model User {
   sessions     Session[]
   recovery     PasswordRecovery?
   events       Event[]
+  forecasts    Forecast[]
 
   @@map("users")
   @@schema("app")
@@ -108,6 +109,7 @@ model Event {
   publishedAt        DateTime? @map("published_at") @db.Timestamptz(6)
   closedAt           DateTime? @map("closed_at") @db.Timestamptz(6)
   outcomes           Outcome[]
+  forecasts          Forecast[]
 
   @@index([categoryId, status, publishedAt], map: "events_category_status_published")
   @@index([status, closesAt], map: "events_open_closes")
@@ -122,11 +124,30 @@ model Outcome {
   name           String @db.Text
   normalizedName String @map("normalized_name") @db.Text
   position       Int
+  forecasts      Forecast[]
 
   @@unique([eventId, position], map: "outcomes_event_position_key")
   @@unique([eventId, normalizedName], map: "outcomes_event_name_key")
   @@unique([eventId, id], map: "outcomes_event_id_key")
   @@map("outcomes")
+  @@schema("app")
+}
+
+model Forecast {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  eventId   Int      @map("event_id")
+  outcomeId Int      @map("outcome_id")
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("updated_at") @db.Timestamptz(6)
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  event   Event   @relation(fields: [eventId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  outcome Outcome @relation(fields: [eventId, outcomeId], references: [eventId, id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([userId, eventId], map: "forecasts_user_event_key")
+  @@index([eventId, outcomeId], map: "forecasts_event_outcome")
+  @@map("forecasts")
   @@schema("app")
 }
 
