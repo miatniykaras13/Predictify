@@ -1,7 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
-import { Button, ErrorState, LoadingState } from '../../shared/ui';
-import { describeCatalogError, getEvent, type EventDetails } from './api';
+import { Button, ErrorState, LoadingState, Textarea } from '../../shared/ui';
+import {
+  closeEvent,
+  describeCatalogError,
+  getEvent,
+  type EventDetails,
+} from './api';
+import { session } from '../auth/session';
+import { useSessionStatus } from '../auth/useSessionStatus';
 import { formatDateTime, statusLabels, timeZoneLabel } from './format';
 
 export function EventPage() {
@@ -12,6 +19,34 @@ export function EventPage() {
   );
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+  const [reason, setReason] = useState('');
+  const [closeError, setCloseError] = useState('');
+  const [closing, setClosing] = useState(false);
+  const [profile, setProfile] = useState<{
+    role: string;
+    categoryIds: number[];
+  } | null>(null);
+  const sessionStatus = useSessionStatus();
+  const userId = session.getUserId();
+
+  useEffect(() => {
+    if (sessionStatus !== 'signed-in' || !userId) {
+      setProfile(null);
+      return;
+    }
+    const controller = new AbortController();
+    session
+      .request<{ role: string; categoryIds: number[] }>(`/users/${userId}`, {
+        signal: controller.signal,
+      })
+      .then((user) => {
+        if (!controller.signal.aborted) setProfile(user);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setProfile(null);
+      });
+    return () => controller.abort();
+  }, [sessionStatus, userId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -49,6 +84,31 @@ export function EventPage() {
         <Link to="/events">Вернуться к каталогу</Link>
       </>
     );
+
+  const canClose = Boolean(
+    profile &&
+      event.status === 'open' &&
+      (profile.role === 'admin' ||
+        (profile.role === 'moderator' &&
+          profile.categoryIds.includes(event.category.id))),
+  );
+
+  async function submitClose(eventTarget: FormEvent<HTMLFormElement>) {
+    eventTarget.preventDefault();
+    setCloseError('');
+    setClosing(true);
+    try {
+      await closeEvent(eventId, reason);
+      setReason('');
+      setReloadKey((key) => key + 1);
+    } catch {
+      setCloseError(
+        'Не удалось закрыть приём прогнозов. Проверьте права доступа и состояние события.',
+      );
+    } finally {
+      setClosing(false);
+    }
+  }
 
   return (
     <>
@@ -101,6 +161,47 @@ export function EventPage() {
           </dl>
         </section>
 
+        {canClose && (
+          <section className="event-close-panel">
+            <h2>Закрыть приём прогнозов</h2>
+            <p>
+              После закрытия новые прогнозы приниматься не будут. Повторное
+              открытие невозможно.
+            </p>
+            <form onSubmit={submitClose}>
+              <Textarea
+                label="Причина закрытия"
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+                required
+                maxLength={1000}
+                rows={3}
+              />
+              {closeError && <p role="alert">{closeError}</p>}
+              <Button type="submit" disabled={closing || !reason.trim()}>
+                {closing ? 'Закрываем…' : 'Закрыть приём'}
+              </Button>
+            </form>
+          </section>
+        )}
+
+        {event.closureSnapshot && (
+          <section>
+            <h2>Зафиксированные коэффициенты</h2>
+            <p className="event-details__note">
+              Прогнозов на момент закрытия: {event.closureSnapshot.totalForecasts}
+            </p>
+            <ul className="outcome-list">
+              {event.closureSnapshot.outcomes.map((outcome) => (
+                <li className="outcome-card" key={outcome.outcomeId}>
+                  <span>{outcome.name} · {outcome.forecastCount} прогнозов</span>
+                  <strong>{(outcome.coefficientHundredths / 100).toFixed(2)}</strong>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         <section>
           <h2>Исходы</h2>
           {event.outcomes.length === 0 ? (
@@ -117,10 +218,12 @@ export function EventPage() {
               ))}
             </ul>
           )}
-          <p className="event-details__note">
-            Выбор прогноза и коэффициенты появятся после подключения модуля
-            прогнозов.
-          </p>
+          {!event.closureSnapshot && (
+            <p className="event-details__note">
+              Выбор прогноза и текущие коэффициенты появятся после подключения
+              модуля прогнозов.
+            </p>
+          )}
         </section>
 
         <section>

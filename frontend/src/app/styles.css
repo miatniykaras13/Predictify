@@ -541,3 +541,9 @@ h2 {
 .moderator-choices input {
   accent-color: var(--accent);
 }
+
+.event-close-panel form {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 32rem;
+}
