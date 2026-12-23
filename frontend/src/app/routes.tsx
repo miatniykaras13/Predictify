@@ -1,3 +1,4 @@
+import { RecoveryPage, ProfilePage } from '../features/auth/Account';
 import { lazy, Suspense } from 'react';
 import { Link, Navigate, Route, Routes } from 'react-router';
 import { AuthPage } from '../features/auth/AuthPage';
@@ -17,6 +18,12 @@ export function AppRoutes() {
         <Route index element={<Navigate to="/events" replace />} />
         <Route path="events" element={<EventsPage />} />
         <Route path="leaderboard" element={<LeaderboardPage />} />
+        <Route path="profile" element={<ProfilePage />} />
+        <Route path="forgot-password" element={<RecoveryPage key="forgot" />} />
+        <Route
+          path="reset-password"
+          element={<RecoveryPage key="reset" reset />}
+        />
         <Route path="login" element={<AuthPage key="login" mode="login" />} />
         <Route
           path="register"

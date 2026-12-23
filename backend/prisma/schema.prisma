@@ -10,14 +10,15 @@ datasource db {
 }
 
 model User {
-  id           Int       @id @default(autoincrement())
-  email        String    @unique @db.VarChar(254)
-  displayName  String    @unique @map("display_name") @db.VarChar(50)
-  passwordHash String    @map("password_hash")
-  role         String    @default("user") @db.VarChar(16)
-  avatarKey    String?   @map("avatar_key") @db.VarChar(255)
-  createdAt    DateTime  @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  id           Int               @id @default(autoincrement())
+  email        String            @unique @db.VarChar(254)
+  displayName  String            @unique @map("display_name") @db.VarChar(50)
+  passwordHash String            @map("password_hash")
+  role         String            @default("user") @db.VarChar(16)
+  avatarKey    String?           @map("avatar_key") @db.VarChar(255)
+  createdAt    DateTime          @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
   sessions     Session[]
+  recovery     PasswordRecovery?
 
   @@map("users")
   @@schema("app")
@@ -59,5 +60,17 @@ model AuthAttempt {
   @@index([bucket, at], map: "attempts_bucket")
   @@index([at], map: "attempts_time")
   @@map("auth_attempts")
+  @@schema("app")
+}
+
+model PasswordRecovery {
+  userId     Int      @id @map("user_id")
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  codeDigest String   @map("code_digest")
+  attempts   Int      @default(0) @db.SmallInt
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(6)
+
+  @@index([expiresAt], map: "recovery_expiry")
+  @@map("password_recovery")
   @@schema("app")
 }
