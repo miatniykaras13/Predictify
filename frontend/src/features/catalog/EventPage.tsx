@@ -14,24 +14,25 @@ export function EventPage() {
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     setStatus('loading');
     setError('');
-    getEvent(eventId)
+    getEvent(eventId, signal)
       .then((response) => {
-        if (!cancelled) {
+        if (!signal.aborted) {
           setEvent(response);
           setStatus('ready');
         }
       })
       .catch((cause: unknown) => {
-        if (!cancelled) {
+        if (!signal.aborted) {
           setError(describeCatalogError(cause));
           setStatus('error');
         }
       });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [eventId, reloadKey]);
 

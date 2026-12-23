@@ -93,7 +93,7 @@ model Event {
   authorId           Int       @map("author_id")
   author             User      @relation(fields: [authorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   categoryId         Int       @map("category_id")
-  category           Category  @relation(fields: [categoryId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  category           Category  @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   status             String    @default("draft") @db.VarChar(16)
   question           String?   @db.Text
   description        String?   @db.Text

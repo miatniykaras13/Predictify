@@ -124,12 +124,15 @@ export interface Actor {
 export async function getOptionalActor(
   request: FastifyRequest,
   db: Prisma.TransactionClient = prisma,
+  lockUser = false,
 ): Promise<Actor | null> {
   const header = request.headers.authorization;
   if (header === undefined) return null;
   const token = /^Bearer (\S+)$/i.exec(header)?.[1];
   const parsed = token && (await read(request.server.auth, 'access', token));
   if (!parsed) throw unauthenticated();
+  if (lockUser)
+    await db.$executeRaw`SELECT id FROM app.users WHERE id = ${parsed.sub} FOR UPDATE`;
   const session = await db.session.findUnique({
     where: {
       id: parsed.sid,
@@ -146,8 +149,9 @@ export async function getOptionalActor(
 export async function requireActor(
   request: FastifyRequest,
   db?: Prisma.TransactionClient,
+  options?: { lockUser: boolean },
 ) {
-  const actor = await getOptionalActor(request, db);
+  const actor = await getOptionalActor(request, db, options?.lockUser);
   if (!actor) throw unauthenticated();
   return actor;
 }

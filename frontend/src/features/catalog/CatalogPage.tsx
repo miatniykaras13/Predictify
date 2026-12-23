@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { getCategories, type Category } from '../categories/api';
 import {
@@ -32,36 +32,47 @@ export function CatalogPage() {
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
-    void getCategories()
-      .then(setCategories)
-      .catch(() => setCategories([]));
+    const controller = new AbortController();
+    const { signal } = controller;
+    getCategories(signal)
+      .then((items) => {
+        if (!signal.aborted) setCategories(items);
+      })
+      .catch(() => {
+        if (!signal.aborted) setCategories([]);
+      });
+    return () => controller.abort();
   }, []);
 
-  const load = useCallback(async () => {
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
     setStatusKind('loading');
     setError('');
-    try {
-      setData(
-        await getEvents({
-          ...(applied.search ? { search: applied.search } : {}),
-          ...(applied.categoryId
-            ? { categoryId: Number(applied.categoryId) }
-            : {}),
-          ...(applied.status ? { status: applied.status } : {}),
-          limit: LIMIT,
-          offset,
-        }),
-      );
-      setStatusKind('ready');
-    } catch (cause) {
-      setError(describeCatalogError(cause));
-      setStatusKind('error');
-    }
-  }, [applied, offset]);
-
-  useEffect(() => {
-    void load();
-  }, [load, reloadKey]);
+    getEvents(
+      {
+        ...(applied.search ? { search: applied.search } : {}),
+        ...(applied.categoryId
+          ? { categoryId: Number(applied.categoryId) }
+          : {}),
+        ...(applied.status ? { status: applied.status } : {}),
+        limit: LIMIT,
+        offset,
+      },
+      signal,
+    )
+      .then((response) => {
+        if (signal.aborted) return;
+        setData(response);
+        setStatusKind('ready');
+      })
+      .catch((cause) => {
+        if (signal.aborted) return;
+        setError(describeCatalogError(cause));
+        setStatusKind('error');
+      });
+    return () => controller.abort();
+  }, [applied, offset, reloadKey]);
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

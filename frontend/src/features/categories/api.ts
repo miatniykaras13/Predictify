@@ -14,7 +14,34 @@ export type CategoryInput = {
   archived?: boolean;
 };
 
-export const getCategories = () => apiRequest<Category[]>('/categories');
+export async function getCategories(signal: AbortSignal) {
+  const categories: Category[] = [];
+  while (true) {
+    const params = new URLSearchParams({
+      limit: '100',
+      offset: String(categories.length),
+    });
+    const { items, total } = await apiRequest<{
+      items: Category[];
+      total: number;
+    }>(`/categories?${params}`, { signal });
+    categories.push(...items);
+    if (!items.length || categories.length >= total) return categories;
+  }
+}
+
+export async function countDrafts(categoryId: number) {
+  const params = new URLSearchParams({
+    scope: 'managed',
+    status: 'draft',
+    categoryId: String(categoryId),
+    limit: '1',
+  });
+  const { total } = await session.request<{ total: number }>(
+    `/events?${params}`,
+  );
+  return total;
+}
 
 export const createCategory = (json: CategoryInput) =>
   session.request<Category>('/categories', { method: 'POST', json });
@@ -34,10 +61,14 @@ export function describeCategoryError(error: unknown): string {
     if (error.status === 401) return 'Войдите снова.';
     if (error.status === 403)
       return 'Недостаточно прав: нужны права администратора.';
-    if (code === 'CATEGORY_EXISTS')
-      return 'Категория с таким названием уже существует.';
-    if (error.status === 409)
-      return 'Нельзя удалить категорию со связанными событиями.';
+    if (
+      error.status === 409 &&
+      error.details &&
+      typeof error.details === 'object' &&
+      'message' in error.details &&
+      typeof error.details.message === 'string'
+    )
+      return error.details.message;
     if (code === 'VALIDATION_ERROR') return 'Проверьте заполнение полей.';
     if (error.status === 404) return 'Категория не найдена.';
   }

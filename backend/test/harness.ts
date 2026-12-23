@@ -7,6 +7,16 @@ import { testConfig } from './config.js';
 export const config = testConfig();
 export const app = buildApp(config);
 
+const actorIds: number[] = [];
+const categoryIds: number[] = [];
+export async function createCategory(name: string) {
+  const category = await prisma.category.create({
+    data: { name, normalizedName: name.toLowerCase() },
+  });
+  categoryIds.push(category.id);
+  return category;
+}
+
 export async function createActor(
   role: 'user' | 'moderator' | 'admin' = 'admin',
 ) {
@@ -19,6 +29,7 @@ export async function createActor(
       role,
     },
   });
+  actorIds.push(user.id);
   const sid = randomUUID();
   const token = await new SignJWT({ type: 'access', sid })
     .setProtectedHeader({ alg: 'HS256' })
@@ -41,11 +52,20 @@ export async function createActor(
 }
 
 export async function cleanupTestData() {
-  await prisma.auditLog.deleteMany();
-  await prisma.event.deleteMany();
-  await prisma.category.deleteMany();
-  await prisma.session.deleteMany();
-  await prisma.user.deleteMany();
+  const actors = { in: actorIds };
+  const created = await prisma.auditLog.findMany({
+    where: { actorUserId: actors, action: 'category.created' },
+    select: { targetId: true },
+  });
+  await prisma.auditLog.deleteMany({ where: { actorUserId: actors } });
+  await prisma.event.deleteMany({ where: { authorId: actors } });
+  await prisma.category.deleteMany({
+    where: {
+      id: { in: [...created.map((row) => row.targetId), ...categoryIds] },
+    },
+  });
+  await prisma.session.deleteMany({ where: { userId: actors } });
+  await prisma.user.deleteMany({ where: { id: actors } });
   await app.close();
   await prisma.$disconnect();
 }

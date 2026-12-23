@@ -2,10 +2,16 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { getOptionalActor } from '../auth/sessions.js';
 import { prisma } from '../db/prisma.js';
-import { createCatalogService, EVENT_STATUSES } from '../events/catalog.js';
-import { createRepositories } from '../repositories.js';
+import {
+  getEvent,
+  listEvents,
+  visibleEvent,
+  EVENT_STATUSES,
+} from '../events/catalog.js';
+import { readImage } from '../images.js';
+import { HttpError } from '../http/errors.js';
 
-const querySchema = z.object({
+const querySchema = z.strictObject({
   search: z.string().trim().max(200).optional(),
   categoryId: z.coerce.number().int().positive().optional(),
   status: z.enum(EVENT_STATUSES).optional(),
@@ -15,21 +21,46 @@ const querySchema = z.object({
 });
 const idParam = z.object({ eventId: z.coerce.number().int().positive() });
 
-const service = (origin: string) =>
-  createCatalogService({ ...createRepositories(prisma), origin });
-
 export async function eventRoutes(app: FastifyInstance): Promise<void> {
   app.get('/events', async (request) => {
     const actor = await getOptionalActor(request);
-    return service(app.auth.origin).list(
-      actor,
-      querySchema.parse(request.query),
-    );
+    return listEvents(actor, querySchema.parse(request.query), app.auth.origin);
   });
 
   app.get('/events/:eventId', async (request) => {
     const actor = await getOptionalActor(request);
     const { eventId } = idParam.parse(request.params);
-    return service(app.auth.origin).get(actor, eventId);
+    return getEvent(actor, eventId, app.auth.origin);
+  });
+
+  app.get('/events/:eventId/outcomes', async (request) => {
+    const { eventId } = idParam.parse(request.params);
+    const { outcomes } = await getEvent(
+      await getOptionalActor(request),
+      eventId,
+      app.auth.origin,
+    );
+    const { limit, offset } = querySchema
+      .pick({ limit: true, offset: true })
+      .parse(request.query);
+    return {
+      items: outcomes.slice(offset, offset + limit),
+      total: outcomes.length,
+    };
+  });
+
+  app.get('/events/:eventId/image', async (request, reply) => {
+    const { eventId } = idParam.parse(request.params);
+    const event = await prisma.event.findUnique({
+      where: visibleEvent(await getOptionalActor(request), eventId),
+      select: { imageKey: true },
+    });
+    if (!event?.imageKey)
+      throw new HttpError(404, 'NOT_FOUND', 'Изображение не найдено.');
+    return reply
+      .header('Cache-Control', 'private, no-store')
+      .header('X-Content-Type-Options', 'nosniff')
+      .type('image/webp')
+      .send(await readImage(event.imageKey));
   });
 }

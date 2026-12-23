@@ -3,7 +3,6 @@ import type { CategoryModel } from '../../generated/prisma/models.js';
 import type { Actor } from '../auth/sessions.js';
 import { requireAdmin } from '../access.js';
 import { HttpError } from '../http/errors.js';
-import type { AuditRepository, CategoryRepository } from '../repositories.js';
 
 export type CategoryInput = {
   name: string;
@@ -30,16 +29,31 @@ const snapshot = (category: CategoryModel) => ({
 });
 const dto = (category: CategoryModel): CategoryDto => ({
   id: category.id,
-  name: category.name,
-  description: category.description,
-  archivedAt: category.archivedAt?.toISOString() ?? null,
+  ...snapshot(category),
 });
 
-export function createCategoriesService(deps: {
-  categories: CategoryRepository;
-  audit: AuditRepository;
-}) {
-  const { categories, audit } = deps;
+async function saveCategory(operation: Promise<CategoryModel>) {
+  try {
+    return await operation;
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2002'
+    )
+      throw new HttpError(
+        409,
+        'CONFLICT',
+        'Категория с таким названием уже существует.',
+      );
+    throw error;
+  }
+}
+
+export function createCategoriesService(db: Prisma.TransactionClient) {
+  async function lockCategory(id: number) {
+    await db.$executeRaw`SELECT id FROM app.categories WHERE id = ${id} FOR UPDATE`;
+    return db.category.findUnique({ where: { id } });
+  }
 
   function descriptionText(value: string | null | undefined): string | null {
     const text = value?.trim() ?? '';
@@ -49,14 +63,24 @@ export function createCategoriesService(deps: {
   }
 
   return {
-    list: async (archived?: boolean): Promise<CategoryDto[]> =>
-      (await categories.list())
-        .filter((category) =>
-          archived === undefined
-            ? true
-            : (category.archivedAt !== null) === archived,
-        )
-        .map(dto),
+    list: async (
+      archived: boolean | undefined,
+      limit: number,
+      offset: number,
+    ) => {
+      const where =
+        archived === undefined
+          ? {}
+          : { archivedAt: archived ? { not: null } : null };
+      const total = await db.category.count({ where });
+      const rows = await db.category.findMany({
+        where,
+        take: limit,
+        skip: offset,
+        orderBy: { id: 'asc' },
+      });
+      return { items: rows.map(dto), total };
+    },
 
     create: async (
       actor: Actor,
@@ -71,29 +95,31 @@ export function createCategoriesService(deps: {
           'Укажите название категории.',
         );
       const description = descriptionText(input.description);
-      const category = await categories.create({
-        name,
-        normalizedName: key(name),
-        description,
-      });
-      await audit.create({
-        actorUserId: actor.userId,
-        action: 'category.created',
-        targetType: 'category',
-        targetId: category.id,
-        categoryId: category.id,
-        after: snapshot(category),
+      const category = await saveCategory(
+        db.category.create({
+          data: {
+            name,
+            normalizedName: key(name),
+            description,
+          },
+        }),
+      );
+      await db.auditLog.create({
+        data: {
+          actorUserId: actor.userId,
+          action: 'category.created',
+          targetType: 'category',
+          targetId: category.id,
+          categoryId: category.id,
+          after: snapshot(category),
+        },
       });
       return dto(category);
     },
 
-    update: async (
-      actor: Actor,
-      id: number,
-      input: CategoryPatch,
-    ): Promise<CategoryDto> => {
+    update: async (actor: Actor, id: number, input: CategoryPatch) => {
       requireAdmin(actor);
-      const current = await categories.findById(id);
+      const current = await lockCategory(id);
       if (!current)
         throw new HttpError(404, 'NOT_FOUND', 'Категория не найдена.');
 
@@ -121,72 +147,97 @@ export function createCategoriesService(deps: {
         archivedAt?.getTime() !== current.archivedAt?.getTime();
       let updated = current;
       if (changed) {
-        updated = await categories.update(id, {
-          name,
-          normalizedName: key(name),
-          description,
-          archivedAt,
-        });
+        updated = await saveCategory(
+          db.category.update({
+            where: { id },
+            data: {
+              name,
+              normalizedName: key(name),
+              description,
+              archivedAt,
+            },
+          }),
+        );
       }
 
+      const images: string[] = [];
       if (archived && current.archivedAt === null) {
-        const drafts = await categories.deleteDrafts(id);
+        await db.$executeRaw`SELECT id FROM app.events WHERE category_id = ${id} AND status = 'draft' FOR UPDATE`;
+        const drafts = await db.event.findMany({
+          where: { categoryId: id, status: 'draft' },
+          include: { outcomes: true },
+        });
+        await db.event.deleteMany({
+          where: { id: { in: drafts.map((draft) => draft.id) } },
+        });
         for (const draft of drafts) {
-          await audit.create({
-            actorUserId: actor.userId,
-            action: 'draft.deleted',
-            targetType: 'event',
-            targetId: draft.id,
-            categoryId: id,
-            reason: 'category_archived',
-            before: {
-              question: draft.question,
-              authorId: draft.authorId,
+          if (draft.imageKey) images.push(draft.imageKey);
+          await db.auditLog.create({
+            data: {
+              actorUserId: actor.userId,
+              action: 'draft.deleted',
+              targetType: 'event',
+              targetId: draft.id,
+              categoryId: id,
+              reason: 'category_archived',
+              before: {
+                ...draft,
+                createdAt: draft.createdAt.toISOString(),
+                updatedAt: draft.updatedAt.toISOString(),
+                publishedAt: draft.publishedAt?.toISOString() ?? null,
+                closedAt: draft.closedAt?.toISOString() ?? null,
+                closesAt: draft.closesAt?.toISOString() ?? null,
+                expectedResultAt: draft.expectedResultAt?.toISOString() ?? null,
+              },
+              after: Prisma.DbNull,
             },
-            after: Prisma.DbNull,
           });
         }
       }
 
       if (changed) {
-        await audit.create({
-          actorUserId: actor.userId,
-          action:
-            archived && current.archivedAt === null
-              ? 'category.archived'
-              : !archived && current.archivedAt !== null
-                ? 'category.restored'
-                : 'category.updated',
-          targetType: 'category',
-          targetId: id,
-          categoryId: id,
-          before: snapshot(current),
-          after: snapshot(updated),
+        await db.auditLog.create({
+          data: {
+            actorUserId: actor.userId,
+            action:
+              archived && current.archivedAt === null
+                ? 'category.archived'
+                : !archived && current.archivedAt !== null
+                  ? 'category.restored'
+                  : 'category.updated',
+            targetType: 'category',
+            targetId: id,
+            categoryId: id,
+            before: snapshot(current),
+            after: snapshot(updated),
+          },
         });
       }
-      return dto(updated);
+      return { category: dto(updated), images };
     },
 
     remove: async (actor: Actor, id: number): Promise<void> => {
       requireAdmin(actor);
-      const current = await categories.findById(id);
+      const current = await lockCategory(id);
       if (!current)
         throw new HttpError(404, 'NOT_FOUND', 'Категория не найдена.');
-      if ((await categories.countEvents(id)) > 0)
+      if ((await db.event.count({ where: { categoryId: id } })) > 0)
         throw new HttpError(
           409,
           'CONFLICT',
           'Нельзя удалить категорию со связанными событиями.',
         );
-      await categories.delete(id);
-      await audit.create({
-        actorUserId: actor.userId,
-        action: 'category.deleted',
-        targetType: 'category',
-        targetId: id,
-        categoryId: id,
-        before: snapshot(current),
-        after: Prisma.DbNull,
+      await db.category.delete({ where: { id } });
+      await db.auditLog.create({
+        data: {
+          actorUserId: actor.userId,
+          action: 'category.deleted',
+          targetType: 'category',
+          targetId: id,
+          categoryId: id,
+          before: snapshot(current),
+          after: Prisma.DbNull,
+        },
       });
     },
   };
