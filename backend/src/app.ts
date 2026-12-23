@@ -1,3 +1,4 @@
+import { moderatorRoutes } from './routes/moderators.js';
 import Fastify from 'fastify';
 import sensible from '@fastify/sensible';
 import { healthRoutes } from './routes/health.js';
@@ -19,6 +20,7 @@ export function buildApp(config = authConfig()) {
   app.register(sensible);
   app.register(cookie);
   app.register(healthRoutes, { prefix: '/api' });
+  app.register(moderatorRoutes, { prefix: '/api' });
   app.register(authRoutes, { prefix: '/api' });
   app.register(categoryRoutes, { prefix: '/api' });
   app.register(eventRoutes, { prefix: '/api' });

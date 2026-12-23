@@ -22,6 +22,10 @@ const querySchema = z.strictObject({
 const idParam = z.object({ eventId: z.coerce.number().int().positive() });
 
 export async function eventRoutes(app: FastifyInstance): Promise<void> {
+  app.addHook('onRequest', async (request, reply) => {
+    if (request.headers.authorization)
+      reply.header('Cache-Control', 'private, no-store');
+  });
   app.get('/events', async (request) => {
     const actor = await getOptionalActor(request);
     return listEvents(actor, querySchema.parse(request.query), app.auth.origin);
