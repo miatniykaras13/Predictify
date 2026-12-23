@@ -1,6 +1,7 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import type { CategoryModel } from '../../generated/prisma/models.js';
 import type { Actor } from '../auth/sessions.js';
+import { requireAdmin } from '../access.js';
 import { HttpError } from '../http/errors.js';
 import type { AuditRepository, CategoryRepository } from '../repositories.js';
 
@@ -40,11 +41,6 @@ export function createCategoriesService(deps: {
 }) {
   const { categories, audit } = deps;
 
-  function requireAdmin(actor: Actor) {
-    if (actor.role !== 'admin')
-      throw new HttpError(403, 'FORBIDDEN', 'Требуются права администратора.');
-  }
-
   function descriptionText(value: string | null | undefined): string | null {
     const text = value?.trim() ?? '';
     if (text.length > 1000)
@@ -53,8 +49,14 @@ export function createCategoriesService(deps: {
   }
 
   return {
-    list: async (): Promise<CategoryDto[]> =>
-      (await categories.list()).map(dto),
+    list: async (archived?: boolean): Promise<CategoryDto[]> =>
+      (await categories.list())
+        .filter((category) =>
+          archived === undefined
+            ? true
+            : (category.archivedAt !== null) === archived,
+        )
+        .map(dto),
 
     create: async (
       actor: Actor,
