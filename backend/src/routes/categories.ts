@@ -6,6 +6,12 @@ import { prisma } from '../db/prisma.js';
 import { createRepositories, type Db } from '../repositories.js';
 
 const idParam = z.object({ id: z.coerce.number().int().positive() });
+const listQuery = z.object({
+  archived: z
+    .enum(['true', 'false'])
+    .transform((value) => value === 'true')
+    .optional(),
+});
 const created = z.strictObject({
   name: z.string(),
   description: z.string().max(1000).nullish(),
@@ -19,7 +25,10 @@ const patched = z.strictObject({
 const service = (db: Db) => createCategoriesService(createRepositories(db));
 
 export async function categoryRoutes(app: FastifyInstance): Promise<void> {
-  app.get('/categories', async () => service(prisma).list());
+  app.get('/categories', async (request) => {
+    const { archived } = listQuery.parse(request.query);
+    return service(prisma).list(archived);
+  });
 
   app.post('/categories', async (request, reply) => {
     const actor = await requireActor(request);
