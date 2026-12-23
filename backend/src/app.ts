@@ -8,6 +8,7 @@ import { AuthError } from './auth/db.js';
 import { authConfig } from './auth/config.js';
 import { authRoutes } from './routes/auth.js';
 import { categoryRoutes } from './routes/categories.js';
+import { eventRoutes } from './routes/events.js';
 import { HttpError } from './http/errors.js';
 
 export function buildApp(config = authConfig()) {
@@ -21,6 +22,7 @@ export function buildApp(config = authConfig()) {
   app.register(healthRoutes, { prefix: '/api' });
   app.register(authRoutes, { prefix: '/api' });
   app.register(categoryRoutes, { prefix: '/api' });
+  app.register(eventRoutes, { prefix: '/api' });
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof HttpError) {
       return reply

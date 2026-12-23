@@ -40,6 +40,7 @@ export interface EventRepository {
     where?: Prisma.EventWhereInput,
     take?: number,
     skip?: number,
+    order?: 'published' | 'updated',
   ): Promise<EventModel[]>;
   count(where?: Prisma.EventWhereInput): Promise<number>;
   findById(id: number): Promise<EventModel | null>;
@@ -131,12 +132,15 @@ export function createRepositories(db: Db): Repositories {
         }),
     },
     events: {
-      list: (where, take, skip) =>
+      list: (where, take, skip, order) =>
         db.event.findMany({
           ...(where ? { where } : {}),
           ...(take !== undefined ? { take } : {}),
           ...(skip !== undefined ? { skip } : {}),
-          orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
+          orderBy:
+            order === 'updated'
+              ? [{ updatedAt: 'desc' }, { id: 'desc' }]
+              : [{ publishedAt: 'desc' }, { id: 'desc' }],
         }),
       count: (where) => db.event.count(where ? { where } : undefined),
       findById: (id) => db.event.findUnique({ where: { id } }),
