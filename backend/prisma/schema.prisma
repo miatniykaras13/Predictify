@@ -109,6 +109,7 @@ model Event {
   updatedAt          DateTime  @default(dbgenerated("clock_timestamp()")) @map("updated_at") @db.Timestamptz(6)
   publishedAt        DateTime? @map("published_at") @db.Timestamptz(6)
   closedAt           DateTime? @map("closed_at") @db.Timestamptz(6)
+  closureSnapshot    Json?     @map("closure_snapshot") @db.JsonB
   outcomes           Outcome[]
 
   @@index([categoryId, status, publishedAt], map: "events_category_status_published")

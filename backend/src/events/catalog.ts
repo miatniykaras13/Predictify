@@ -34,6 +34,7 @@ const summary = {
   publishedAt: true,
   closesAt: true,
   closedAt: true,
+  closureSnapshot: true,
   expectedResultAt: true,
 } satisfies Prisma.EventSelect;
 

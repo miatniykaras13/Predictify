@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { getOptionalActor } from '../auth/sessions.js';
+import { getOptionalActor, requireActor } from '../auth/sessions.js';
 import { prisma } from '../db/prisma.js';
 import {
   getEvent,
@@ -10,6 +10,7 @@ import {
 } from '../events/catalog.js';
 import { readImage } from '../images.js';
 import { HttpError } from '../http/errors.js';
+import { closeEvent } from '../events/closing.js';
 
 const querySchema = z.strictObject({
   search: z.string().trim().max(200).optional(),
@@ -26,6 +27,15 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
     if (request.headers.authorization)
       reply.header('Cache-Control', 'private, no-store');
   });
+  app.post('/events/:eventId/close', async (request) => {
+    const actor = await requireActor(request);
+    const { eventId } = idParam.parse(request.params);
+    const body = z
+      .strictObject({ reason: z.string().trim().min(1).max(1000) })
+      .parse(request.body);
+    return closeEvent(eventId, actor, body.reason);
+  });
+
   app.get('/events', async (request) => {
     const actor = await getOptionalActor(request);
     return listEvents(actor, querySchema.parse(request.query), app.auth.origin);
