@@ -31,6 +31,11 @@ export function AppLayout() {
   if (status !== 'checking' && status !== 'signed-in') isAdmin = false;
   if (status === 'signed-in' && profile && profile.id === userId)
     isAdmin = profile.role === 'admin';
+  const isStaff =
+    status === 'signed-in' &&
+    profile !== null &&
+    profile.id === userId &&
+    (profile.role === 'admin' || profile.role === 'moderator');
   return (
     <>
       <a className="skip-link" href="#main-content">
@@ -44,7 +49,7 @@ export function AppLayout() {
           <nav className="main-nav" aria-label="Основная навигация">
             <NavLink to="/events">События</NavLink>
             <NavLink to="/leaderboard">Рейтинг</NavLink>
-            <AuthNavigation isAdmin={isAdmin === true} />
+            <AuthNavigation isAdmin={isAdmin === true} isStaff={isStaff} />
           </nav>
         </div>
       </header>
