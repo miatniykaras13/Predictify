@@ -223,5 +223,147 @@ describe.runIf(process.env.AUTH_INTEGRATION === '1')(
       expect((await actor(accessToken)).statusCode).toBe(401);
       expect((await refresh(token)).statusCode).toBe(401);
     });
+    it('resets once, revokes sessions and hides unknown addresses', async () => {
+      const a = account();
+      await a.register();
+      const { userId, accessToken } = (await a.confirm()).json();
+      const url = 'users/password/recovery';
+      expect((await a.post(url, { email: a.email })).statusCode).toBe(202);
+      const code = codes.get(a.email)!;
+      const submit = (value = code) =>
+        app.inject({
+          method: 'PUT',
+          url: '/api/' + url,
+          payload: {
+            email: a.email,
+            code: value,
+            newPassword: a.data.password,
+          },
+        });
+      expect((await a.post(url, { email: a.email })).statusCode).toBe(429);
+      const unknown = randomUUID() + '@example.com';
+      expect((await a.post(url, { email: unknown })).statusCode).toBe(202);
+      expect((await a.post(url, { email: unknown })).statusCode).toBe(429);
+      expect(codes.has(unknown)).toBe(false);
+      const wrong = code === '000000' ? '111111' : '000000';
+      for (let i = 0; i < 5; i++)
+        expect((await submit(wrong)).statusCode).toBe(400);
+      expect((await submit()).statusCode).toBe(400);
+      await prisma.passwordRecovery.update({
+        where: { userId },
+        data: { attempts: 0, expiresAt: new Date(0) },
+      });
+      expect((await submit()).statusCode).toBe(400);
+      await prisma.passwordRecovery.update({
+        where: { userId },
+        data: { expiresAt: new Date(Date.now() + 60000) },
+      });
+      expect(
+        (await Promise.all([submit(), submit()]))
+          .map((r) => r.statusCode)
+          .sort(),
+      ).toEqual([204, 400]);
+      expect((await actor(accessToken)).statusCode).toBe(401);
+      expect((await submit()).statusCode).toBe(400);
+    });
+    it('protects profile and keeps only the password-changing session', async () => {
+      const a = account();
+      await a.register();
+      const { userId, accessToken } = (await a.confirm()).json();
+      const second = await a.login();
+      const url = '/api/users/' + userId;
+      const headers = { authorization: 'Bearer ' + accessToken };
+      expect((await app.inject({ url })).json()).toEqual({
+        id: userId,
+        displayName: a.data.displayName,
+        avatarUrl: null,
+      });
+      expect((await app.inject({ url, headers })).json().email).toBe(a.email);
+      const rename = (path: string) =>
+        app.inject({
+          method: 'PATCH',
+          url: path,
+          headers,
+          payload: { displayName: randomUUID() },
+        });
+      expect((await rename(url + '0')).statusCode).toBe(403);
+      expect((await rename(url)).statusCode).toBe(200);
+      const update = (newPassword: string) =>
+        app.inject({
+          method: 'PATCH',
+          url: url + '/password',
+          headers,
+          payload: { currentPassword: a.data.password, newPassword },
+        });
+      expect((await update(a.data.password)).statusCode).toBe(400);
+      expect((await update('newsecret123')).statusCode).toBe(204);
+      expect((await actor(accessToken)).statusCode).toBe(200);
+      expect((await actor(second.json().accessToken)).statusCode).toBe(401);
+      expect((await refresh(second.cookies[0]!.value)).statusCode).toBe(401);
+      expect((await a.login()).statusCode).toBe(401);
+    });
+    it.runIf(
+      process.env.AVATAR_INTEGRATION === '1' &&
+        process.env.MINIO_BUCKET?.startsWith('test-'),
+    )('uploads, replaces and removes a private object', async () => {
+      const a = account();
+      await a.register();
+      const { userId, accessToken } = (await a.confirm()).json();
+      const url = '/api/users/' + userId + '/avatar';
+      const headers = { authorization: 'Bearer ' + accessToken };
+      const sharp = (await import('sharp')).default;
+      const png = await sharp({
+        create: { width: 640, height: 520, channels: 3, background: 'red' },
+      })
+        .png()
+        .toBuffer();
+      const put = (input: Buffer) =>
+        app.inject({
+          url,
+          method: 'PUT',
+          headers: {
+            ...headers,
+            'content-type': 'multipart/form-data; boundary=example',
+          },
+          payload: Buffer.concat([
+            Buffer.from(
+              '--example\r\nContent-Disposition: form-data; name="file"; filename="a.png"\r\nContent-Type: image/png\r\n\r\n',
+            ),
+            input,
+            Buffer.from('\r\n--example--\r\n'),
+          ]),
+        });
+      expect((await put(Buffer.from('not png'))).statusCode).toBe(415);
+      expect((await put(Buffer.alloc(5000001))).statusCode).toBe(413);
+      const first = await put(png);
+      expect(first.statusCode, first.body).toBe(200);
+      const link = first.json().avatarUrl;
+      const image = await fetch(link);
+      expect(
+        await sharp(Buffer.from(await image.arrayBuffer())).metadata(),
+      ).toMatchObject({ width: 512, height: 512, format: 'webp' });
+      const results = await Promise.all([put(png), put(png)]);
+      expect(results.map((r) => r.statusCode)).toEqual([200, 200]);
+      const latest = (await app.inject({ url: '/api/users/' + userId })).json()
+        .avatarUrl;
+      expect((await fetch(latest)).ok).toBe(true);
+      const { sweep } = await import('../src/auth/avatars.js');
+      // Simulate a failed delete after a successful database update.
+      const record = await prisma.user.update({
+        where: { id: userId },
+        data: { avatarKey: null },
+      });
+      expect(record.avatarKey).toBeNull();
+      await sweep();
+      expect((await fetch(latest)).ok).toBe(true);
+      await sweep(Date.now() + 3 * 3600000);
+      expect((await fetch(latest)).ok).toBe(false);
+      expect((await put(png)).statusCode).toBe(200);
+      expect((await fetch(link)).ok).toBe(false);
+      for (let i = 0; i < 2; i++)
+        expect(
+          (await app.inject({ url, headers, method: 'DELETE' })).statusCode,
+        ).toBe(204);
+    });
   },
 );

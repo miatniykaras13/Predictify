@@ -10,15 +10,16 @@ datasource db {
 }
 
 model User {
-  id           Int       @id @default(autoincrement())
-  email        String    @unique @db.VarChar(254)
-  displayName  String    @unique @map("display_name") @db.VarChar(50)
-  passwordHash String    @map("password_hash")
-  role         String    @default("user") @db.VarChar(16)
-  avatarKey    String?   @map("avatar_key") @db.VarChar(255)
-  createdAt    DateTime  @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  id           Int               @id @default(autoincrement())
+  email        String            @unique @db.VarChar(254)
+  displayName  String            @unique @map("display_name") @db.VarChar(50)
+  passwordHash String            @map("password_hash")
+  role         String            @default("user") @db.VarChar(16)
+  avatarKey    String?           @map("avatar_key") @db.VarChar(255)
+  createdAt    DateTime          @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
   sessions     Session[]
   events       Event[]
+  recovery     PasswordRecovery?
 
   @@map("users")
   @@schema("app")
@@ -132,5 +133,14 @@ model AuditLog {
   @@index([targetType, targetId, occurredAt], map: "audit_target")
   @@index([categoryId, occurredAt], map: "audit_category")
   @@map("audit_logs")
+model PasswordRecovery {
+  userId     Int      @id @map("user_id")
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  codeDigest String   @map("code_digest")
+  attempts   Int      @default(0) @db.SmallInt
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(6)
+
+  @@index([expiresAt], map: "recovery_expiry")
+  @@map("password_recovery")
   @@schema("app")
 }

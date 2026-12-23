@@ -148,3 +148,18 @@ it('never retries a write as a different account', async () => {
   ).rejects.toMatchObject({ status: 401 });
   expect(fetchMock).toHaveBeenCalledTimes(3);
 });
+
+it('sends an avatar as authenticated FormData with a browser-generated boundary', async () => {
+  const session = createSession();
+  fetchMock.mockResolvedValueOnce(access('restored'));
+  await session.restore();
+  const body = new FormData();
+  body.append('file', new Blob(['image']), 'avatar.png');
+  fetchMock.mockResolvedValueOnce(Response.json({ avatarUrl: '/avatar' }));
+  await session.request('/users/1/avatar', { method: 'PUT', body });
+  const request = fetchMock.mock.calls[1]?.[1];
+  expect(request?.body).toBe(body);
+  const headers = new Headers(request?.headers);
+  expect(headers.get('Authorization')).toBe('Bearer restored');
+  expect(headers.has('Content-Type')).toBe(false);
+});

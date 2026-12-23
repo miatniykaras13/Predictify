@@ -19,6 +19,7 @@ export function AuthNavigation() {
     return (
       <>
         <NavLink to="/admin/categories">Категории</NavLink>
+        <NavLink to="/profile">Профиль</NavLink>
         <Button
           variant="secondary"
           disabled={status === 'signing-out'}

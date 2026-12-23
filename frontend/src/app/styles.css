@@ -502,4 +502,21 @@ h2 {
 
 .outcome-card h3 {
   font-size: 1rem;
+.profile-avatar {
+  width: 7rem;
+  height: 7rem;
+  border-radius: 50%;
+  background: var(--border);
+  justify-self: center;
+}
+.auth-panel {
+  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr);
+}
+.auth-form {
+  grid-template-columns: minmax(0, 1fr);
+}
+.auth-form input[type='file'] {
+  max-width: 100%;
+  height: auto;
 }

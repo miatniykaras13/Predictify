@@ -43,11 +43,13 @@ export function authConfig() {
     access: Buffer.from(config.ACCESS_SECRET, 'hex'),
     refresh: Buffer.from(config.REFRESH_SECRET, 'hex'),
     code: Buffer.from(config.CODE_SECRET, 'hex'),
-    async send(email: string, code: string) {
+    async send(email: string, code: string, recovery = false) {
       await smtp.sendMail({
         from: config.SMTP_FROM,
         to: email,
-        subject: 'Регистрация в Predictify',
+        subject: recovery
+          ? 'Восстановление пароля Predictify'
+          : 'Регистрация в Predictify',
         text:
           'Код подтверждения: ' +
           code +
