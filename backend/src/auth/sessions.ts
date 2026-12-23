@@ -117,6 +117,7 @@ export async function rotate(
 }
 
 export interface Actor {
+  categoryIds: number[];
   userId: number;
   sessionId: string;
   role: 'user' | 'moderator' | 'admin';
@@ -140,11 +141,29 @@ export async function getOptionalActor(
       revokedAt: null,
       expiresAt: { gt: new Date() },
     },
-    select: { user: { select: { role: true } } },
+    select: {
+      user: {
+        select: {
+          role: true,
+          assignments: {
+            select: { categoryId: true },
+            orderBy: { categoryId: 'asc' },
+          },
+        },
+      },
+    },
   });
   if (!session) throw unauthenticated();
   const role = z.enum(['user', 'moderator', 'admin']).parse(session.user.role);
-  return { userId: parsed.sub, sessionId: parsed.sid, role };
+  return {
+    userId: parsed.sub,
+    sessionId: parsed.sid,
+    role,
+    categoryIds:
+      role === 'moderator'
+        ? session.user.assignments.map((a) => a.categoryId)
+        : [],
+  };
 }
 export async function requireActor(
   request: FastifyRequest,

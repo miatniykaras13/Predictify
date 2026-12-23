@@ -227,6 +227,24 @@ export function createCategoriesService(db: Prisma.TransactionClient) {
           'CONFLICT',
           'Нельзя удалить категорию со связанными событиями.',
         );
+      // The category lock prevents new assignments while we lock affected moderators.
+      await db.$queryRaw`SELECT id FROM app.users WHERE id IN (SELECT user_id FROM app.moderator_categories WHERE category_id = ${id}) ORDER BY id FOR UPDATE`;
+      const removed = await db.$queryRaw<
+        { userId: number }[]
+      >`DELETE FROM app.moderator_categories WHERE category_id = ${id} RETURNING user_id AS "userId"`;
+      if (removed.length)
+        await db.auditLog.createMany({
+          data: removed.map(({ userId }) => ({
+            actorUserId: actor.userId,
+            action: 'moderator.category_removed',
+            targetType: 'user',
+            targetId: userId,
+            categoryId: id,
+            reason: 'category_deleted',
+            before: { categoryId: id, name: current.name },
+            after: Prisma.DbNull,
+          })),
+        });
       await db.category.delete({ where: { id } });
       await db.auditLog.create({
         data: {

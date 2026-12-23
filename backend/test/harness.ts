@@ -59,6 +59,7 @@ export async function cleanupTestData() {
   });
   await prisma.auditLog.deleteMany({ where: { actorUserId: actors } });
   await prisma.event.deleteMany({ where: { authorId: actors } });
+  await prisma.moderatorCategory.deleteMany({ where: { userId: actors } });
   await prisma.category.deleteMany({
     where: {
       id: { in: [...created.map((row) => row.targetId), ...categoryIds] },

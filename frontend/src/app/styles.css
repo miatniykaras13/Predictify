@@ -199,7 +199,8 @@ h2 {
 
 .button,
 .field input,
-.field textarea {
+.field textarea,
+.field select {
   font: inherit;
   border: 1px solid #a5b2c5;
   border-radius: 0.5rem;
@@ -247,7 +248,8 @@ h2 {
 }
 
 .field input,
-.field textarea {
+.field textarea,
+.field select {
   width: 100%;
   min-width: 0;
   padding: 0.65rem 0.75rem;
@@ -521,4 +523,21 @@ h2 {
 
 .outcome-card h3 {
   font-size: 1rem;
+}
+.moderator-choices {
+  display: grid;
+  gap: 0.6rem;
+  margin: 1rem 0;
+  min-width: 0;
+  max-height: 40vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+.moderator-choices label {
+  cursor: pointer;
+}
+.moderator-choices input {
+  accent-color: var(--accent);
 }
