@@ -36,6 +36,7 @@ services:
       MINIO_ACCESS_KEY: '${MINIO_ROOT_USER:-predictify}'
       MINIO_SECRET_KEY: '${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}'
       MINIO_BUCKET: predictify-avatars
+      MINIO_EVENTS_BUCKET: predictify-events
       SMTP_HOST: mailpit
       SMTP_PORT: '1025'
       SMTP_FROM: no-reply@predictify.test
