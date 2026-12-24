@@ -16,7 +16,12 @@ import {
   removeImageObject,
   uploadImage,
 } from '../images.js';
-import { draftInput, outcomeInput } from '../events/validation.js';
+import { getEventHistory } from '../events/history.js';
+import {
+  draftInput,
+  outcomeInput,
+  publishedTextInput,
+} from '../events/validation.js';
 import { HttpError } from '../http/errors.js';
 
 const querySchema = z.strictObject({
@@ -28,6 +33,10 @@ const querySchema = z.strictObject({
   offset: z.coerce.number().int().min(0).default(0),
 });
 const idParam = z.object({ eventId: z.coerce.number().int().positive() });
+const historyQuery = querySchema.pick({ limit: true, offset: true }).extend({
+  offset: z.coerce.number().int().min(0).max(2147483647).default(0),
+});
+
 export async function eventRoutes(app: FastifyInstance): Promise<void> {
   await app.register(multipart);
   app.addHook('onRequest', async (request, reply) => {
@@ -76,6 +85,13 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
       .send(await readImage(event.imageKey));
   });
 
+  app.get('/events/:eventId/history', async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store');
+    const { eventId } = idParam.parse(request.params);
+    const page = historyQuery.parse(request.query);
+    return getEventHistory(request, eventId, page);
+  });
+
   app.post('/events', async (request, reply) => {
     const body = draftInput.parse(request.body);
     const { actor, event } = await prisma.$transaction(async (db) => {
@@ -114,6 +130,17 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
         request.log.warn('Event image cleanup failed'),
       );
     return reply.code(204).send();
+  });
+
+  app.patch('/events/:eventId/description', async (request) => {
+    const { eventId } = idParam.parse(request.params);
+    const body = publishedTextInput.parse(request.body);
+    const actor = await prisma.$transaction(async (db) => {
+      const actor = await requireActor(request, db, { lockUser: true });
+      await createEventsService(db).updatePublishedText(actor, eventId, body);
+      return actor;
+    });
+    return getEvent(actor, eventId, app.auth.origin);
   });
 
   app.post('/events/:eventId/publish', async (request) => {

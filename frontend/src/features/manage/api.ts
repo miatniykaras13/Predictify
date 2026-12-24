@@ -101,3 +101,41 @@ export const managedStatuses = [
   { value: 'completed', label: 'Завершённые' },
   { value: 'cancelled', label: 'Отменённые' },
 ];
+export type PublishedTextFields = {
+  question?: string;
+  description?: string | null;
+};
+
+export type AuditEntry = {
+  id: number;
+  occurredAt: string;
+  actorUserId: number | null;
+  action: string;
+  before: unknown;
+  after: unknown;
+};
+
+export const updatePublishedText = (
+  eventId: number,
+  json: PublishedTextFields,
+) =>
+  session.request<EventDetails>(`/events/${eventId}/description`, {
+    method: 'PATCH',
+    json,
+  });
+
+export function getEventHistory(
+  eventId: number,
+  limit: number,
+  offset: number,
+  signal?: AbortSignal,
+) {
+  const params = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
+  });
+  return session.request<{ items: AuditEntry[]; total: number }>(
+    `/events/${eventId}/history?${params}`,
+    { signal },
+  );
+}
