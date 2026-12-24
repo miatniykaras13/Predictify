@@ -110,7 +110,7 @@
 
 `GET /api/events/{eventId}/forecast` возвращает собственный прогноз с полями `id`, `eventId`, `outcomeId`, `outcome`, `createdAt` и `updatedAt`. Если прогноза нет, ответ содержит JSON `null`. Повторный выбор того же исхода сохраняет `updatedAt`.
 
-`GET /api/events/{eventId}/forecast-quotes` возвращает `closesAt` и массив `outcomes`, где каждый элемент содержит `outcomeId`, `coefficient` и `preliminaryReward`. Клиент запрашивает эти данные перед подтверждением. Коэффициенты в ответе PUT рассчитаны с учётом сохранённого прогноза. Оба GET требуют аутентификации.
+`GET /api/events/{eventId}/forecast-quotes` возвращает `closesAt` и массив `outcomes`, где каждый элемент содержит `outcomeId`, `votes`, `coefficient` и `preliminaryReward`. Распределение открытого события доступно гостям и показывается в карточке. Ответ PUT включает то же распределение с учётом сохранённого прогноза. GET собственного прогноза и PUT требуют аутентификации.
 
 ## 4. Конкурентные запросы и согласованность
 

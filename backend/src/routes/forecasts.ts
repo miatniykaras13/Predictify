@@ -26,10 +26,9 @@ export async function forecastRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get('/events/:eventId/forecast-quotes', async (request, reply) => {
-    const actor = await requireActor(request);
     const { eventId } = eventParams.parse(request.params);
-    reply.header('Cache-Control', 'private, no-store');
-    return createForecastsService(prisma).getQuotes(actor, eventId);
+    reply.header('Cache-Control', 'no-store');
+    return createForecastsService(prisma).getQuotes(eventId);
   });
 
   app.put('/events/:eventId/forecast', async (request) =>

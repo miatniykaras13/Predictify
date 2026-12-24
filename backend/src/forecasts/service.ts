@@ -30,9 +30,9 @@ function forecastDto(
 }
 
 export function createForecastsService(db: Prisma.TransactionClient) {
-  async function getQuotes(actor: Actor, eventId: number) {
+  async function getQuotes(eventId: number) {
     const event = await db.event.findFirst({
-      where: visibleEvent(actor, eventId),
+      where: visibleEvent(null, eventId),
       select: {
         status: true,
         closesAt: true,
@@ -50,8 +50,9 @@ export function createForecastsService(db: Prisma.TransactionClient) {
           id,
           votes: _count.forecasts,
         })),
-      ).map(({ id, coefficientHundredths, previewPoints }) => ({
+      ).map(({ id, votes, coefficientHundredths, previewPoints }) => ({
         outcomeId: id,
+        votes,
         coefficient: coefficientHundredths / 100,
         preliminaryReward: previewPoints,
       })),
@@ -102,10 +103,15 @@ export function createForecastsService(db: Prisma.TransactionClient) {
       `;
       if (!savedForecast) throw closed();
 
-      const { closesAt, outcomes } = await getQuotes(actor, eventId);
+      const { closesAt, outcomes } = await getQuotes(eventId);
       const quote = outcomes.find((entry) => entry.outcomeId === outcomeId);
       if (!quote) throw new Error('Missing coefficient for saved forecast');
-      return { ...forecastDto(savedForecast, outcome), ...quote, closesAt };
+      return {
+        ...forecastDto(savedForecast, outcome),
+        ...quote,
+        closesAt,
+        outcomes,
+      };
     },
 
     async getMine(actor: Actor, eventId: number) {
