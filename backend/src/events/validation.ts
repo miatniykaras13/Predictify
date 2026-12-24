@@ -31,3 +31,14 @@ export const outcomePatchInput = z.strictObject({
 
 export type DraftInput = z.infer<typeof draftInput>;
 export type OutcomeInput = z.infer<typeof outcomePatchInput>;
+
+export const publishedTextInput = draftInput
+  .pick({ question: true, description: true })
+  .extend({ question: z.string().max(EVENT_LIMITS.question).optional() })
+  .refine(
+    (body) => body.question !== undefined || body.description !== undefined,
+    {
+      message: 'Укажите question или description.',
+    },
+  );
+export type PublishedTextInput = z.infer<typeof publishedTextInput>;

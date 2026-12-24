@@ -10,12 +10,15 @@ import {
   getManagedEvent,
   publishEvent,
   updateDraft,
+  updatePublishedText,
   type DraftFields,
 } from './api';
 
 import { DraftForm, type DraftFormValues } from './DraftForm';
 import { OutcomeEditor } from './OutcomeEditor';
 import { EventImageEditor } from './EventImageEditor';
+import { EventHistory } from './EventHistory';
+import { PublishedEventForm } from './PublishedEventForm';
 
 function toLocalInput(value: string | null) {
   if (!value) return '';
@@ -132,7 +135,7 @@ export function DraftEditorPage({ eventId }: { eventId: string }) {
   }
 
   if (kind === 'loading')
-    return <LoadingState description="Загружаем черновик." />;
+    return <LoadingState description="Загружаем событие." />;
   if (kind === 'error' || !event || !form)
     return (
       <>
@@ -199,10 +202,15 @@ export function DraftEditorPage({ eventId }: { eventId: string }) {
           onRemove={() => void remove()}
         />
       ) : (
-        <p className="event-details__note">
-          Событие опубликовано. Условия, категория, исходы и срок приёма
-          зафиксированы.
-        </p>
+        <PublishedEventForm
+          event={event}
+          pending={pending}
+          onSave={(fields) =>
+            run(async () => {
+              setEvent(await updatePublishedText(event.id, fields));
+            }, false)
+          }
+        />
       )}
 
       <OutcomeEditor
@@ -219,6 +227,8 @@ export function DraftEditorPage({ eventId }: { eventId: string }) {
         run={run}
       />
       <EventImageEditor event={event} pending={pending} run={run} />
+
+      <EventHistory eventId={event.id} updatedAt={event.updatedAt} />
 
       {!draft && (
         <Link to={`/events/${event.id}`}>Открыть публичную карточку</Link>
