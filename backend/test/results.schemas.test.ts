@@ -14,6 +14,17 @@ describe('confirmBody', () => {
     expect(confirmBody.parse(valid).explanation).toBe('В протоколе указан A.');
   });
 
+  it('принимает длинные объяснение и источник', () => {
+    const explanation = 'а'.repeat(5001);
+    const source = 'б'.repeat(2001);
+
+    expect(confirmBody.parse({ ...valid, explanation, source })).toEqual({
+      ...valid,
+      explanation,
+      source,
+    });
+  });
+
   it('отклоняет неизвестные поля, пустой текст и неверный статус', () => {
     expect(() => confirmBody.parse({ ...valid, authorId: 1 })).toThrow();
     expect(() => confirmBody.parse({ ...valid, explanation: '   ' })).toThrow();
