@@ -102,7 +102,7 @@ describe.runIf(process.env.EVENTS_INTEGRATION === '1')(
     });
 
     it('returns the 8/2 example and recalculates both outcomes after replacement', async () => {
-      const { event, yes, no, url, user, save } = await fixture();
+      const { event, yes, no, url, save } = await fixture();
       const voters = await Promise.all(
         Array.from({ length: 9 }, () => createActor('user')),
       );
