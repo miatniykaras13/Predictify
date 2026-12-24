@@ -80,13 +80,68 @@ describe.runIf(process.env.EVENTS_INTEGRATION === '1')(
       expect(
         await prisma.forecast.count({ where: { eventId: event.id } }),
       ).toBe(1);
-      expect(replaced.json().outcomes).toEqual(expect.arrayContaining([
-        { outcomeId: yes.id, votes: 0, coefficient: 10, preliminaryReward: 1000 },
-        { outcomeId: no.id, votes: 1, coefficient: 1, preliminaryReward: 100 },
-      ]));
+      expect(replaced.json().outcomes).toEqual(
+        expect.arrayContaining([
+          {
+            outcomeId: yes.id,
+            votes: 0,
+            coefficient: 10,
+            preliminaryReward: 1000,
+          },
+          {
+            outcomeId: no.id,
+            votes: 1,
+            coefficient: 1,
+            preliminaryReward: 100,
+          },
+        ]),
+      );
       expect((await app.inject({ url, headers: user })).json()).toMatchObject({
         outcomeId: no.id,
       });
+    });
+
+    it('returns the 8/2 example and recalculates both outcomes after replacement', async () => {
+      const { event, yes, no, url, user, save } = await fixture();
+      const voters = await Promise.all(
+        Array.from({ length: 9 }, () => createActor('user')),
+      );
+      const outcomes = (
+        yesVotes: number,
+        noVotes: number,
+        yesCoefficient: number,
+        noCoefficient: number,
+      ) =>
+        expect.arrayContaining([
+          {
+            outcomeId: yes.id,
+            votes: yesVotes,
+            coefficient: yesCoefficient,
+            preliminaryReward: Math.round(100 * yesCoefficient),
+          },
+          {
+            outcomeId: no.id,
+            votes: noVotes,
+            coefficient: noCoefficient,
+            preliminaryReward: Math.round(100 * noCoefficient),
+          },
+        ]);
+      await prisma.forecast.createMany({
+        data: voters.map((voter, index) => ({
+          eventId: event.id,
+          userId: voter.userId,
+          outcomeId: index < 7 ? yes.id : no.id,
+        })),
+      });
+      const first = await save(yes.id);
+      expect(first.statusCode).toBe(200);
+      expect(first.json().outcomes).toEqual(outcomes(8, 2, 1.25, 5));
+      const replaced = await save(no.id);
+      expect(replaced.statusCode).toBe(200);
+      expect(replaced.json().outcomes).toEqual(outcomes(7, 3, 1.43, 3.33));
+      expect(
+        (await app.inject({ url: `${url}-quotes` })).json().outcomes,
+      ).toEqual(replaced.json().outcomes);
     });
 
     it('rejects unauthenticated requests, foreign outcomes and closed events', async () => {

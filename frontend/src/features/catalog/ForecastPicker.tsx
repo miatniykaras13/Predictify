@@ -49,14 +49,22 @@ export function ForecastPicker({ event }: { event: EventDetails }) {
       {event.outcomes.length === 0 ? (
         <p>Исходы ещё не заданы.</p>
       ) : sessionStatus === 'signed-in' ? (
-        <SignedInForecastPicker event={event} quotes={quotes} onSaved={setQuotes} />
+        <SignedInForecastPicker
+          event={event}
+          quotes={quotes}
+          onSaved={setQuotes}
+        />
       ) : (
         <>
           <ul className="outcome-list">
             {event.outcomes.map((outcome) => (
               <li className="outcome-card" key={outcome.id}>
                 <h3>{outcome.name}</h3>
-                <QuoteDetails quote={quotes?.outcomes.find((entry) => entry.outcomeId === outcome.id)} />
+                <QuoteDetails
+                  quote={quotes?.outcomes.find(
+                    (entry) => entry.outcomeId === outcome.id,
+                  )}
+                />
               </li>
             ))}
           </ul>
@@ -69,22 +77,36 @@ export function ForecastPicker({ event }: { event: EventDetails }) {
         </>
       )}
       {quoteError && <p role="alert">{quoteError}</p>}
-      {quotes && <p>Коэффициенты и предварительная награда могут измениться до закрытия приёма прогнозов.</p>}
+      {quotes && (
+        <p>
+          Коэффициенты и предварительная награда могут измениться до закрытия
+          приёма прогнозов.
+        </p>
+      )}
     </section>
   );
 }
 
-function QuoteDetails({ quote }: { quote?: ForecastQuotes['outcomes'][number] }) {
+function QuoteDetails({
+  quote,
+}: {
+  quote?: ForecastQuotes['outcomes'][number];
+}) {
   if (!quote) return null;
   return (
     <p>
-      Голосов — {quote.votes}. Коэффициент — {coefficientFormat.format(quote.coefficient)}.
-      {' '}Предварительная награда — {quote.preliminaryReward} очков.
+      Голосов — {quote.votes}. Коэффициент —{' '}
+      {coefficientFormat.format(quote.coefficient)}. Предварительная награда —{' '}
+      {quote.preliminaryReward} очков.
     </p>
   );
 }
 
-function SignedInForecastPicker({ event, quotes, onSaved }: {
+function SignedInForecastPicker({
+  event,
+  quotes,
+  onSaved,
+}: {
   event: EventDetails;
   quotes?: ForecastQuotes;
   onSaved: (quotes: ForecastQuotes) => void;
@@ -92,6 +114,8 @@ function SignedInForecastPicker({ event, quotes, onSaved }: {
   const [forecast, setForecast] = useState<Forecast | null>(null);
   const [selection, setSelection] =
     useState<EventDetails['outcomes'][number]>();
+  const [confirmationQuotes, setConfirmationQuotes] =
+    useState<ForecastQuotes>();
   const [loading, setLoading] = useState(true);
   const [loadingError, setLoadingError] = useState('');
   const [error, setError] = useState('');
@@ -117,13 +141,32 @@ function SignedInForecastPicker({ event, quotes, onSaved }: {
     return () => controller.abort();
   }, [event.id]);
 
+  useEffect(() => {
+    if (!selection || closed) return;
+    const controller = new AbortController();
+    getForecastQuotes(event.id, controller.signal).then(
+      (response) => {
+        if (!controller.signal.aborted) {
+          setConfirmationQuotes(response);
+          onSaved(response);
+        }
+      },
+      (cause: unknown) => {
+        if (controller.signal.aborted) return;
+        if (cause instanceof ApiError && cause.status === 409) setClosed(true);
+        setError(errorMessage(cause));
+      },
+    );
+    return () => controller.abort();
+  }, [event.id, selection, closed, onSaved]);
+
   const deadline = quotes?.closesAt ?? event.closesAt;
   const canVote =
     !closed &&
     event.status === 'open' &&
     !!deadline &&
     Date.parse(deadline) > Date.now();
-  const quote = quotes?.outcomes.find(
+  const quote = confirmationQuotes?.outcomes.find(
     (entry) => entry.outcomeId === selection?.id,
   );
 
@@ -156,14 +199,19 @@ function SignedInForecastPicker({ event, quotes, onSaved }: {
         {event.outcomes.map((outcome) => (
           <li className="outcome-card" key={outcome.id}>
             <h3>{outcome.name}</h3>
-            <QuoteDetails quote={quotes?.outcomes.find((entry) => entry.outcomeId === outcome.id)} />
+            <QuoteDetails
+              quote={quotes?.outcomes.find(
+                (entry) => entry.outcomeId === outcome.id,
+              )}
+            />
             {canVote && (
               <Button
                 variant="secondary"
                 disabled={saving || loading || !quotes}
                 onClick={() => {
                   setError('');
-                  setSelection(outcome);
+                  setConfirmationQuotes(undefined);
+                  setSelection({ ...outcome });
                 }}
               >
                 Выбрать прогноз

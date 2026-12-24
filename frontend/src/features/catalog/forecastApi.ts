@@ -19,10 +19,7 @@ export const getForecast = (eventId: number, signal: AbortSignal) =>
   session.request<Forecast | null>(`/events/${eventId}/forecast`, { signal });
 
 export const getForecastQuotes = (eventId: number, signal: AbortSignal) =>
-  apiRequest<ForecastQuotes>(
-    `/events/${eventId}/forecast-quotes`,
-    { signal },
-  );
+  apiRequest<ForecastQuotes>(`/events/${eventId}/forecast-quotes`, { signal });
 
 export const saveForecast = (eventId: number, outcomeId: number) =>
   session.request<Forecast & ForecastQuotes>(`/events/${eventId}/forecast`, {

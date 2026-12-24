@@ -106,7 +106,12 @@ export function createForecastsService(db: Prisma.TransactionClient) {
       const { closesAt, outcomes } = await getQuotes(eventId);
       const quote = outcomes.find((entry) => entry.outcomeId === outcomeId);
       if (!quote) throw new Error('Missing coefficient for saved forecast');
-      return { ...forecastDto(savedForecast, outcome), ...quote, closesAt, outcomes };
+      return {
+        ...forecastDto(savedForecast, outcome),
+        ...quote,
+        closesAt,
+        outcomes,
+      };
     },
 
     async getMine(actor: Actor, eventId: number) {
