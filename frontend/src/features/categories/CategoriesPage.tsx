@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { useOutletContext } from 'react-router';
 import {
   Button,
   EmptyState,
@@ -9,6 +10,7 @@ import {
   Textarea,
 } from '../../shared/ui';
 import {
+  countDrafts,
   createCategory,
   describeCategoryError,
   getCategories,
@@ -18,6 +20,16 @@ import {
 } from './api';
 
 export function CategoriesPage() {
+  const { isAdmin } = useOutletContext<{ isAdmin: boolean | null }>();
+  if (isAdmin === null) return <LoadingState />;
+  if (!isAdmin)
+    return (
+      <p role="alert">Для управления категориями нужны права администратора.</p>
+    );
+  return <CategoryManager />;
+}
+
+function CategoryManager() {
   const [categories, setCategories] = useState<Category[] | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(
     'loading',
@@ -33,21 +45,28 @@ export function CategoriesPage() {
   const [formError, setFormError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<Category | null>(null);
 
-  const load = useCallback(async () => {
+  const [archive, setArchive] = useState<{
+    category: Category;
+    total: number;
+  } | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
     setStatus('loading');
     setError('');
-    try {
-      setCategories(await getCategories());
-      setStatus('ready');
-    } catch (cause) {
-      setError(describeCategoryError(cause));
-      setStatus('error');
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load, reloadKey]);
+    getCategories(signal)
+      .then((items) => {
+        if (signal.aborted) return;
+        setCategories(items);
+        setStatus('ready');
+      })
+      .catch((cause) => {
+        if (signal.aborted) return;
+        setError(describeCategoryError(cause));
+        setStatus('error');
+      });
+    return () => controller.abort();
+  }, [reloadKey]);
 
   function openCreate() {
     setName('');
@@ -73,11 +92,17 @@ export function CategoriesPage() {
     setFormError('');
     try {
       const input = { name: name.trim(), description: description.trim() };
-      if (editing) await updateCategory(editing.id, input);
-      else await createCategory(input);
+      if (editing) {
+        const changes: Partial<typeof input> = {};
+        if (input.name !== editing.name) changes.name = input.name;
+        if (input.description !== (editing.description ?? ''))
+          changes.description = input.description;
+        if (Object.keys(changes).length)
+          await updateCategory(editing.id, changes);
+      } else await createCategory(input);
       setCreating(false);
       setEditing(null);
-      await load();
+      setReloadKey((key) => key + 1);
     } catch (cause) {
       setFormError(describeCategoryError(cause));
     } finally {
@@ -85,14 +110,28 @@ export function CategoriesPage() {
     }
   }
 
-  async function toggleArchive(category: Category) {
+  async function prepareArchive(category: Category) {
     setPending(true);
-    setFormError('');
+    setError('');
+    try {
+      const total = await countDrafts(category.id);
+      setArchive({ category, total });
+    } catch (cause) {
+      setError(describeCategoryError(cause));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function toggleArchive(category: Category) {
+    setArchive(null);
+    setPending(true);
+    setError('');
     try {
       await updateCategory(category.id, {
         archived: category.archivedAt === null,
       });
-      await load();
+      setReloadKey((key) => key + 1);
     } catch (cause) {
       setError(describeCategoryError(cause));
     } finally {
@@ -107,7 +146,7 @@ export function CategoriesPage() {
     try {
       await removeCategory(confirmDelete.id);
       setConfirmDelete(null);
-      await load();
+      setReloadKey((key) => key + 1);
     } catch (cause) {
       setError(describeCategoryError(cause));
       setConfirmDelete(null);
@@ -120,10 +159,12 @@ export function CategoriesPage() {
     <>
       <div className="page-header">
         <h1>Категории</h1>
-        <Button onClick={openCreate}>Создать категорию</Button>
+        <Button disabled={pending} onClick={openCreate}>
+          Создать категорию
+        </Button>
       </div>
 
-      {error && (
+      {error && status !== 'error' && (
         <p className="field__error" role="alert">
           {error}
         </p>
@@ -155,13 +196,21 @@ export function CategoriesPage() {
                 </p>
               </div>
               <div className="category-item__actions">
-                <Button variant="secondary" onClick={() => openEdit(category)}>
+                <Button
+                  disabled={pending}
+                  variant="secondary"
+                  onClick={() => openEdit(category)}
+                >
                   Изменить
                 </Button>
                 <Button
                   variant="secondary"
                   disabled={pending}
-                  onClick={() => void toggleArchive(category)}
+                  onClick={() =>
+                    void (category.archivedAt
+                      ? toggleArchive(category)
+                      : prepareArchive(category))
+                  }
                 >
                   {category.archivedAt ? 'Восстановить' : 'Архивировать'}
                 </Button>
@@ -210,6 +259,32 @@ export function CategoriesPage() {
             {pending ? 'Сохраняем…' : 'Сохранить'}
           </Button>
         </form>
+      </Modal>
+
+      <Modal
+        open={archive !== null}
+        title="Архивировать категорию?"
+        onClose={() => setArchive(null)}
+      >
+        {archive && (
+          <>
+            <p>
+              Категория «{archive.category.name}». Будет удалено черновиков:{' '}
+              {archive.total}. Восстановление категории не вернёт черновики.
+            </p>
+            <div className="modal__actions">
+              <Button variant="secondary" onClick={() => setArchive(null)}>
+                Отмена
+              </Button>
+              <Button
+                disabled={pending}
+                onClick={() => void toggleArchive(archive.category)}
+              >
+                Архивировать
+              </Button>
+            </div>
+          </>
+        )}
       </Modal>
 
       <Modal

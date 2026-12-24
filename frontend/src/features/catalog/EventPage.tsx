@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { Button, ErrorState, LoadingState } from '../../shared/ui';
+import { ErrorState, LoadingState } from '../../shared/ui';
 import { describeCatalogError, getEvent, type EventDetails } from './api';
+import { ForecastPicker } from './ForecastPicker';
 import { formatDateTime, statusLabels, timeZoneLabel } from './format';
 
 export function EventPage() {
@@ -14,24 +15,25 @@ export function EventPage() {
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     setStatus('loading');
     setError('');
-    getEvent(eventId)
+    getEvent(eventId, signal)
       .then((response) => {
-        if (!cancelled) {
+        if (!signal.aborted) {
           setEvent(response);
           setStatus('ready');
         }
       })
       .catch((cause: unknown) => {
-        if (!cancelled) {
+        if (!signal.aborted) {
           setError(describeCatalogError(cause));
           setStatus('error');
         }
       });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [eventId, reloadKey]);
 
@@ -100,27 +102,7 @@ export function EventPage() {
           </dl>
         </section>
 
-        <section>
-          <h2>Исходы</h2>
-          {event.outcomes.length === 0 ? (
-            <p>Исходы ещё не заданы.</p>
-          ) : (
-            <ul className="outcome-list">
-              {event.outcomes.map((outcome) => (
-                <li className="outcome-card" key={outcome.id}>
-                  <h3>{outcome.name}</h3>
-                  <Button variant="secondary" disabled>
-                    Выбрать прогноз
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className="event-details__note">
-            Выбор прогноза и коэффициенты появятся после подключения модуля
-            прогнозов.
-          </p>
-        </section>
+        <ForecastPicker key={event.id} event={event} />
 
         <section>
           <h2>Условия определения результата</h2>

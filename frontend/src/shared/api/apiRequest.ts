@@ -1,5 +1,8 @@
-export type ApiRequestOptions = Omit<RequestInit, 'body'> &
-  ({ json?: never; body?: BodyInit | null } | { json: unknown; body?: never });
+export type ApiRequestOptions = Omit<RequestInit, 'body'> & {
+  responseType?: 'blob';
+} & (
+    { json?: never; body?: BodyInit | null } | { json: unknown; body?: never }
+  );
 
 type ApiErrorKind = 'http' | 'network' | 'invalid-json';
 
@@ -44,7 +47,13 @@ export async function apiRequest<T>(
     /\/+$/,
     '',
   );
-  const { json, body, headers: initialHeaders, ...init } = options;
+  const {
+    json,
+    body,
+    responseType,
+    headers: initialHeaders,
+    ...init
+  } = options;
   const headers = new Headers(initialHeaders);
   let requestBody = body;
 
@@ -68,6 +77,8 @@ export async function apiRequest<T>(
       headers,
       body: requestBody,
     });
+    if (response.ok && responseType === 'blob')
+      return (await response.blob()) as T;
     responseBody = await response.text();
   } catch (error) {
     if (

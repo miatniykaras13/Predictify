@@ -40,17 +40,20 @@ export type EventQuery = {
   offset?: number;
 };
 
-export function getEvents(query: EventQuery = {}): Promise<EventList> {
+export function getEvents(
+  query: EventQuery = {},
+  signal?: AbortSignal,
+): Promise<EventList> {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
     if (value !== undefined && value !== '') params.set(key, String(value));
   }
   const suffix = params.size > 0 ? `?${params}` : '';
-  return apiRequest<EventList>(`/events${suffix}`);
+  return apiRequest<EventList>(`/events${suffix}`, { signal });
 }
 
-export const getEvent = (eventId: string | number) =>
-  apiRequest<EventDetails>(`/events/${eventId}`);
+export const getEvent = (eventId: string | number, signal?: AbortSignal) =>
+  apiRequest<EventDetails>(`/events/${eventId}`, { signal });
 
 export function describeCatalogError(error: unknown): string {
   if (error instanceof ApiError) {

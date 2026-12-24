@@ -117,6 +117,7 @@ export async function rotate(
 }
 
 export interface Actor {
+  categoryIds: number[];
   userId: number;
   sessionId: string;
   role: 'user' | 'moderator' | 'admin';
@@ -124,12 +125,15 @@ export interface Actor {
 export async function getOptionalActor(
   request: FastifyRequest,
   db: Prisma.TransactionClient = prisma,
+  lockUser = false,
 ): Promise<Actor | null> {
   const header = request.headers.authorization;
   if (header === undefined) return null;
   const token = /^Bearer (\S+)$/i.exec(header)?.[1];
   const parsed = token && (await read(request.server.auth, 'access', token));
   if (!parsed) throw unauthenticated();
+  if (lockUser)
+    await db.$executeRaw`SELECT id FROM app.users WHERE id = ${parsed.sub} FOR UPDATE`;
   const session = await db.session.findUnique({
     where: {
       id: parsed.sid,
@@ -137,17 +141,36 @@ export async function getOptionalActor(
       revokedAt: null,
       expiresAt: { gt: new Date() },
     },
-    select: { user: { select: { role: true } } },
+    select: {
+      user: {
+        select: {
+          role: true,
+          assignments: {
+            select: { categoryId: true },
+            orderBy: { categoryId: 'asc' },
+          },
+        },
+      },
+    },
   });
   if (!session) throw unauthenticated();
   const role = z.enum(['user', 'moderator', 'admin']).parse(session.user.role);
-  return { userId: parsed.sub, sessionId: parsed.sid, role };
+  return {
+    userId: parsed.sub,
+    sessionId: parsed.sid,
+    role,
+    categoryIds:
+      role === 'moderator'
+        ? session.user.assignments.map((a) => a.categoryId)
+        : [],
+  };
 }
 export async function requireActor(
   request: FastifyRequest,
   db?: Prisma.TransactionClient,
+  options?: { lockUser: boolean },
 ) {
-  const actor = await getOptionalActor(request, db);
+  const actor = await getOptionalActor(request, db, options?.lockUser);
   if (!actor) throw unauthenticated();
   return actor;
 }

@@ -47,21 +47,28 @@ export function coefficientHundredths(
     throw new RangeError('outcomeVotes cannot exceed totalVotes');
   }
   if (totalVotes === 0) {
-    return Math.min(outcomeCount, 10) * 100;
+    return Math.min(outcomeCount * 100, MAX_COEFFICIENT_HUNDREDTHS);
   }
   if (outcomeVotes === 0) {
     return MAX_COEFFICIENT_HUNDREDTHS;
   }
   // floor(100·N/n + 1/2) = floor((200·N + n) / (2·n)) — целочисленное округление half-up.
-  const raw = Math.floor((200 * totalVotes + outcomeVotes) / (2 * outcomeVotes));
+  const votes = BigInt(outcomeVotes);
+  const raw = Number((200n * BigInt(totalVotes) + votes) / (2n * votes));
   return Math.min(raw, MAX_COEFFICIENT_HUNDREDTHS);
 }
 
 /** Коэффициенты всех исходов события, включая исходы без голосов. */
-export function computeOutcomeCoefficients(outcomes: readonly OutcomeVotes[]): OutcomeCoefficient[] {
+export function computeOutcomeCoefficients(
+  outcomes: readonly OutcomeVotes[],
+): OutcomeCoefficient[] {
   const totalVotes = outcomes.reduce((sum, outcome) => sum + outcome.votes, 0);
   return outcomes.map((outcome) => {
-    const coefficient = coefficientHundredths(totalVotes, outcome.votes, outcomes.length);
+    const coefficient = coefficientHundredths(
+      totalVotes,
+      outcome.votes,
+      outcomes.length,
+    );
     return {
       id: outcome.id,
       votes: outcome.votes,
@@ -69,11 +76,4 @@ export function computeOutcomeCoefficients(outcomes: readonly OutcomeVotes[]): O
       previewPoints: coefficient,
     };
   });
-}
-
-/** Форматирование для интерфейса: 125 → "1,25". */
-export function formatCoefficient(hundredths: number): string {
-  const whole = Math.floor(hundredths / 100);
-  const fraction = String(hundredths % 100).padStart(2, '0');
-  return `${whole},${fraction}`;
 }

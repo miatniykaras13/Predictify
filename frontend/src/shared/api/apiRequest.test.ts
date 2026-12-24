@@ -72,6 +72,26 @@ describe('apiRequest', () => {
     expect(new Headers(init?.headers).has('Content-Type')).toBe(false);
   });
 
+  it('returns a protected image as a Blob and preserves the request headers', async () => {
+    const bytes = Uint8Array.of(0x52, 0x49, 0x46, 0x46);
+    fetchMock.mockResolvedValueOnce(
+      new Response(bytes, { headers: { 'Content-Type': 'image/webp' } }),
+    );
+
+    const image = await apiRequest<Blob>('/events/1/image', {
+      responseType: 'blob',
+      headers: { Authorization: 'Bearer test-token' },
+    });
+
+    expect(image.type).toBe('image/webp');
+    expect(new Uint8Array(await image.arrayBuffer())).toEqual(bytes);
+    const [[url, init]] = fetchMock.mock.calls;
+    expect(url).toBe('/api/events/1/image');
+    expect(new Headers(init?.headers).get('Authorization')).toBe(
+      'Bearer test-token',
+    );
+  });
+
   it('preserves status and response details for HTTP errors', async () => {
     fetchMock.mockResolvedValueOnce(
       Response.json({ code: 'access_denied' }, { status: 403 }),

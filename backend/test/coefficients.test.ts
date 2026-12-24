@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   computeOutcomeCoefficients,
   coefficientHundredths,
-  formatCoefficient,
 } from '../src/forecasts/coefficients.js';
 
 describe('coefficientHundredths', () => {
@@ -36,7 +35,7 @@ describe('computeOutcomeCoefficients', () => {
       { id: 31, votes: 8 },
       { id: 32, votes: 2 },
     ]);
-    expect(result.map((o) => formatCoefficient(o.coefficientHundredths))).toEqual(['1,25', '5,00']);
+    expect(result.map((outcome) => outcome.coefficientHundredths)).toEqual([125, 500]);
     expect(result[1]?.previewPoints).toBe(500);
   });
 
@@ -45,8 +44,7 @@ describe('computeOutcomeCoefficients', () => {
       { id: 31, votes: 8 },
       { id: 32, votes: 3 },
     ]);
-    expect(formatCoefficient(result[1]!.coefficientHundredths)).toBe('3,67');
-    expect(result[1]!.previewPoints).toBe(367);
+    expect(result[1]).toMatchObject({ coefficientHundredths: 367, previewPoints: 367 });
   });
 
   it('11/1/0 gives 1,09 / 10,00 / 10,00 and keeps zero-vote outcomes', () => {
@@ -55,10 +53,6 @@ describe('computeOutcomeCoefficients', () => {
       { id: 2, votes: 1 },
       { id: 3, votes: 0 },
     ]);
-    expect(result.map((o) => formatCoefficient(o.coefficientHundredths))).toEqual([
-      '1,09',
-      '10,00',
-      '10,00',
-    ]);
+    expect(result.map((outcome) => outcome.coefficientHundredths)).toEqual([109, 1000, 1000]);
   });
 });
