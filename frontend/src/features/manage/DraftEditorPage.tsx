@@ -201,7 +201,7 @@ export function DraftEditorPage({ eventId }: { eventId: string }) {
           }
           onRemove={() => void remove()}
         />
-      ) : (
+      ) : event.status !== 'calculating' ? (
         <PublishedEventForm
           event={event}
           pending={pending}
@@ -211,7 +211,7 @@ export function DraftEditorPage({ eventId }: { eventId: string }) {
             }, false)
           }
         />
-      )}
+      ) : null}
 
       <OutcomeEditor
         eventId={event.id}

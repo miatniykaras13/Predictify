@@ -392,6 +392,8 @@ export function createEventsService(db: Prisma.TransactionClient) {
         throw conflict('Черновик изменяется через PATCH /api/events/{id}.');
       }
       requireCategoryAccess(actor, event.categoryId);
+      if (event.status === 'calculating')
+        throw conflict('Текст нельзя изменить во время расчёта результата.');
       if (input.question === undefined && input.description === undefined)
         throw invalid('Укажите question или description.');
       let question = event.question;

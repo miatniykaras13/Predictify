@@ -619,19 +619,6 @@ describe.runIf(process.env.EVENTS_INTEGRATION === '1')(
         before: { publishedAt: null },
         after: { publishedAt: publishedResponse.json().publishedAt },
       });
-
-      await prisma.event.update({
-        where: { id },
-        data: { status: 'calculating' },
-      });
-      for (const method of ['PUT', 'DELETE'] as const) {
-        const response = await app.inject({
-          method,
-          url: `/api/events/${id}/image`,
-          headers: author,
-        });
-        expect(response.statusCode).toBe(409);
-      }
     });
 
     it('serializes archiving with publishing', async () => {

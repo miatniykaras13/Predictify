@@ -10,18 +10,19 @@ datasource db {
 }
 
 model User {
-  assignments  ModeratorCategory[]
-  id           Int                 @id @default(autoincrement())
-  email        String              @unique @db.VarChar(254)
-  displayName  String              @unique @map("display_name") @db.VarChar(50)
-  passwordHash String              @map("password_hash")
-  role         String              @default("user") @db.VarChar(16)
-  avatarKey    String?             @map("avatar_key") @db.VarChar(255)
-  createdAt    DateTime            @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
-  sessions     Session[]
-  recovery     PasswordRecovery?
-  events       Event[]
-  forecasts    Forecast[]
+  assignments     ModeratorCategory[]
+  id              Int                 @id @default(autoincrement())
+  email           String              @unique @db.VarChar(254)
+  displayName     String              @unique @map("display_name") @db.VarChar(50)
+  passwordHash    String              @map("password_hash")
+  role            String              @default("user") @db.VarChar(16)
+  avatarKey       String?             @map("avatar_key") @db.VarChar(255)
+  createdAt       DateTime            @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  sessions        Session[]
+  recovery        PasswordRecovery?
+  events          Event[]
+  forecasts       Forecast[]
+  resultRevisions ResultRevision[]
 
   @@map("users")
   @@schema("app")
@@ -92,27 +93,32 @@ model Category {
 }
 
 model Event {
-  id                 Int       @id @default(autoincrement())
-  authorId           Int       @map("author_id")
-  author             User      @relation(fields: [authorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  categoryId         Int       @map("category_id")
-  category           Category  @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  status             String    @default("draft") @db.VarChar(16)
-  question           String?   @db.Text
-  description        String?   @db.Text
-  clarification      String?   @db.Text
-  criteria           String?   @db.Text
-  verificationSource String?   @map("verification_source") @db.Text
-  closesAt           DateTime? @map("closes_at") @db.Timestamptz(6)
-  expectedResultAt   DateTime? @map("expected_result_at") @db.Timestamptz(6)
-  imageKey           String?   @map("image_key") @db.VarChar(255)
-  createdAt          DateTime  @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime  @default(dbgenerated("clock_timestamp()")) @map("updated_at") @db.Timestamptz(6)
-  publishedAt        DateTime? @map("published_at") @db.Timestamptz(6)
-  closedAt           DateTime? @map("closed_at") @db.Timestamptz(6)
+  id                 Int              @id @default(autoincrement())
+  authorId           Int              @map("author_id")
+  author             User             @relation(fields: [authorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  categoryId         Int              @map("category_id")
+  category           Category         @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  status             String           @default("draft") @db.VarChar(16)
+  question           String?          @db.Text
+  description        String?          @db.Text
+  clarification      String?          @db.Text
+  criteria           String?          @db.Text
+  verificationSource String?          @map("verification_source") @db.Text
+  closesAt           DateTime?        @map("closes_at") @db.Timestamptz(6)
+  expectedResultAt   DateTime?        @map("expected_result_at") @db.Timestamptz(6)
+  imageKey           String?          @map("image_key") @db.VarChar(255)
+  createdAt          DateTime         @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime         @default(dbgenerated("clock_timestamp()")) @map("updated_at") @db.Timestamptz(6)
+  publishedAt        DateTime?        @map("published_at") @db.Timestamptz(6)
+  closedAt           DateTime?        @map("closed_at") @db.Timestamptz(6)
   outcomes           Outcome[]
   forecasts          Forecast[]
+  currentVersionId   Int?             @map("current_version_id")
+  currentVersion     ResultVersion?   @relation("CurrentVersion", fields: [id, currentVersionId], references: [eventId, id], onDelete: Restrict, onUpdate: NoAction)
+  versions           ResultVersion[]  @relation("EventVersions")
+  resultRevisions    ResultRevision[]
 
+  @@unique([id, currentVersionId])
   @@index([categoryId, status, publishedAt], map: "events_category_status_published")
   @@index([status, closesAt], map: "events_open_closes")
   @@map("events")
@@ -120,11 +126,11 @@ model Event {
 }
 
 model Outcome {
-  id             Int    @id @default(autoincrement())
-  eventId        Int    @map("event_id")
-  event          Event  @relation(fields: [eventId], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  name           String @db.Text
-  normalizedName String @map("normalized_name") @db.Text
+  id             Int             @id @default(autoincrement())
+  eventId        Int             @map("event_id")
+  event          Event           @relation(fields: [eventId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  name           String          @db.Text
+  normalizedName String          @map("normalized_name") @db.Text
   position       Int
   forecasts      Forecast[]
   forecastResult ForecastResult?
@@ -144,25 +150,79 @@ model Forecast {
   createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("updated_at") @db.Timestamptz(6)
 
-  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  event   Event   @relation(fields: [eventId], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  outcome Outcome @relation(fields: [eventId, outcomeId], references: [eventId, id], onDelete: Cascade, onUpdate: NoAction)
+  user    User            @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  event   Event           @relation(fields: [eventId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  outcome Outcome         @relation(fields: [eventId, outcomeId], references: [eventId, id], onDelete: Cascade, onUpdate: NoAction)
+  awards  ForecastAward[]
 
+  @@unique([eventId, id])
   @@unique([userId, eventId], map: "forecasts_user_event_key")
   @@index([eventId, outcomeId], map: "forecasts_event_outcome")
+  @@index([userId, updatedAt(sort: Desc), id(sort: Desc)], map: "forecasts_user_history")
   @@map("forecasts")
   @@schema("app")
 }
 
 model ForecastResult {
-  eventId            Int     @map("event_id")
-  outcomeId          Int     @map("outcome_id")
-  voteCount          Int     @map("vote_count")
-  appliedCoefficient Decimal @map("applied_coefficient") @db.Decimal(4, 2)
-  outcome            Outcome @relation(fields: [eventId, outcomeId], references: [eventId, id], onDelete: Cascade, onUpdate: NoAction)
+  eventId            Int             @map("event_id")
+  outcomeId          Int             @map("outcome_id")
+  voteCount          Int             @map("vote_count")
+  appliedCoefficient Decimal         @map("applied_coefficient") @db.Decimal(4, 2)
+  outcome            Outcome         @relation(fields: [eventId, outcomeId], references: [eventId, id], onDelete: Cascade, onUpdate: NoAction)
+  versions           ResultVersion[]
 
   @@id([eventId, outcomeId])
   @@map("forecast_results")
+  @@schema("app")
+}
+
+model ResultVersion {
+  id         Int              @id @default(autoincrement())
+  eventId    Int              @map("event_id")
+  outcomeId  Int              @map("outcome_id")
+  event      Event            @relation("EventVersions", fields: [eventId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  currentFor Event?           @relation("CurrentVersion")
+  snapshot   ForecastResult   @relation(fields: [eventId, outcomeId], references: [eventId, outcomeId], onDelete: Restrict, onUpdate: NoAction)
+  revisions  ResultRevision[]
+  awards     ForecastAward[]
+
+  @@unique([eventId, id])
+  @@map("result_versions")
+  @@schema("app")
+}
+
+model ResultRevision {
+  id          Int            @id @default(autoincrement())
+  eventId     Int            @map("event_id")
+  revision    Int
+  kind        String
+  actorUserId Int            @map("actor_user_id")
+  createdAt   DateTime       @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  versionId   Int?           @map("version_id")
+  explanation String?
+  source      String?
+  reason      String?
+  event       Event          @relation(fields: [eventId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  actor       User           @relation(fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  version     ResultVersion? @relation(fields: [eventId, versionId], references: [eventId, id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@unique([eventId, revision])
+  @@map("result_revisions")
+  @@schema("app")
+}
+
+model ForecastAward {
+  id         Int           @id @default(autoincrement())
+  eventId    Int           @map("event_id")
+  versionId  Int           @map("version_id")
+  forecastId Int           @map("forecast_id")
+  points     Int
+  createdAt  DateTime      @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  version    ResultVersion @relation(fields: [eventId, versionId], references: [eventId, id], onDelete: Restrict, onUpdate: NoAction)
+  forecast   Forecast      @relation(fields: [eventId, forecastId], references: [eventId, id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@unique([versionId, forecastId])
+  @@map("forecast_awards")
   @@schema("app")
 }
 

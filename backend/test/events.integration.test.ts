@@ -515,7 +515,7 @@ describe.runIf(process.env.EVENTS_INTEGRATION === '1')(
 
       const archivedFilter = await app.inject({
         method: 'GET',
-        url: '/api/categories?archived=false',
+        url: '/api/categories?archived=false&limit=100',
       });
       expect(
         archivedFilter

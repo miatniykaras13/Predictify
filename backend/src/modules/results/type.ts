@@ -1,17 +1,13 @@
 import type { Prisma } from '../../../generated/prisma/client.js';
-import type { Actor } from '../../auth/sessions.js';
-import type { EventStatus } from '../../events/status.js';
 
 export type Db = Prisma.TransactionClient;
-
-export type UserRole = Actor['role'];
 
 /** Строка события, прочитанная под блокировкой FOR UPDATE. */
 export interface LockedEvent {
   id: number;
+  authorId: number;
   categoryId: number;
-  status: EventStatus;
-  closesAt: Date | null;
+  status: string;
   closedAt: Date | null;
   currentVersionId: number | null;
 }
@@ -25,10 +21,4 @@ export interface PublicResult {
   confirmedAt: string | null;
   reason: string | null;
   cancelledAt: string | null;
-}
-
-export interface EventResultView {
-  id: number;
-  status: EventStatus;
-  result: PublicResult | null;
 }

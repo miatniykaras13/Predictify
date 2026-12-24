@@ -36,8 +36,46 @@ export type EventDetails = EventSummary & {
       coefficient: number;
     }[];
   } | null;
-  result: unknown | null;
+  result: {
+    revision: number;
+    outcomeId: number | null;
+    explanation: string | null;
+    source: string | null;
+    confirmedAt: string | null;
+    reason: string | null;
+    cancelledAt: string | null;
+  } | null;
 };
+
+const resultRoutes = {
+  confirm: { path: '/result', method: 'POST' },
+  correct: { path: '/result/correct', method: 'POST' },
+  edit: { path: '/result', method: 'PATCH' },
+  cancel: { path: '/cancel', method: 'POST' },
+} as const;
+
+export type ResultAction = keyof typeof resultRoutes;
+
+export function updateResult(
+  event: EventDetails,
+  action: ResultAction,
+  fields: {
+    outcomeId?: number;
+    explanation?: string;
+    source?: string;
+    reason?: string;
+  },
+) {
+  const { path, method } = resultRoutes[action];
+  return session.request<EventDetails>(`/events/${event.id}${path}`, {
+    method,
+    json: {
+      expectedStatus: event.status,
+      expectedRevision: event.result?.revision ?? 0,
+      ...fields,
+    },
+  });
+}
 
 export type EventList = { items: EventSummary[]; total: number };
 export type EventQuery = {
@@ -61,7 +99,7 @@ export function getEvents(
 }
 
 export const getEvent = (eventId: string | number, signal?: AbortSignal) =>
-  apiRequest<EventDetails>(`/events/${eventId}`, { signal });
+  apiRequest<EventDetails>(`/events/${eventId}`, { signal, cache: 'no-store' });
 
 export const closeEvent = (eventId: number, reason: string) =>
   session.request<{ eventId: number; status: 'awaiting_result' }>(

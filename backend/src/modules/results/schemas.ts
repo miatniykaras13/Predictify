@@ -22,3 +22,22 @@ export const confirmBody = expectedState.extend({
   source: requiredText,
 });
 export type ConfirmInput = z.infer<typeof confirmBody>;
+
+export const correctBody = confirmBody.extend({ reason: requiredText });
+export const editBody = expectedState
+  .extend({
+    reason: requiredText,
+    explanation: requiredText.optional(),
+    source: requiredText.optional(),
+  })
+  .refine(
+    ({ explanation, source }) =>
+      explanation !== undefined || source !== undefined,
+  );
+export const cancelBody = expectedState.extend({ reason: requiredText });
+
+export type ResultCommand =
+  | { kind: 'confirm'; input: ConfirmInput }
+  | { kind: 'correct'; input: z.infer<typeof correctBody> }
+  | { kind: 'edit'; input: z.infer<typeof editBody> }
+  | { kind: 'cancel'; input: z.infer<typeof cancelBody> };
