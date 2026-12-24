@@ -467,6 +467,63 @@ h2 {
   margin: 1.5rem 0;
 }
 
+.leaderboard-me,
+.leaderboard-table-wrap {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.leaderboard-me {
+  padding: 1rem;
+}
+
+.leaderboard-table-wrap {
+  overflow-x: auto;
+}
+
+.leaderboard-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.leaderboard-table th,
+.leaderboard-table td {
+  padding: 0.75rem clamp(0.5rem, 3vw, 1rem);
+  text-align: start;
+  border-block-end: 1px solid var(--border);
+}
+
+.leaderboard-table thead {
+  background: var(--accent-surface);
+}
+
+.leaderboard-table tbody tr:last-child > * {
+  border-block-end: 0;
+}
+
+.leaderboard-table tr > :nth-last-child(-n + 2) {
+  text-align: end;
+}
+
+.leaderboard-row--me {
+  background: var(--accent-surface);
+}
+
+.leaderboard-user {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.leaderboard-user img {
+  flex: none;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
 .event-details {
   display: grid;
   gap: 1.25rem;

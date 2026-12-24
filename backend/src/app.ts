@@ -11,6 +11,7 @@ import { categoryRoutes } from './routes/categories.js';
 import { eventRoutes } from './routes/events.js';
 import { outcomeRoutes } from './routes/outcomes.js';
 import { resultRoutes } from './routes/results.js';
+import { leaderboardRoutes } from './routes/leaderboard.js';
 import { HttpError } from './http/errors.js';
 
 export function buildApp(config = authConfig()) {
@@ -29,6 +30,7 @@ export function buildApp(config = authConfig()) {
   app.register(forecastRoutes, { prefix: '/api' });
   app.register(outcomeRoutes, { prefix: '/api' });
   app.register(resultRoutes, { prefix: '/api' });
+  app.register(leaderboardRoutes, { prefix: '/api' });
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof HttpError) {
       if (error.retryAfter) reply.header('Retry-After', error.retryAfter);
