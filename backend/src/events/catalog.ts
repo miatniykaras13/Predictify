@@ -1,3 +1,4 @@
+import { requireCategoryAccess } from '../access.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { Actor } from '../auth/sessions.js';
 import { unauthenticated } from '../auth/sessions.js';
@@ -58,8 +59,12 @@ export async function listEvents(
 ) {
   if (query.scope === 'managed') {
     if (!actor) throw unauthenticated();
-    // Without category assignments (#8), only admins have verified access.
-    if (actor.role !== 'admin')
+    if (query.categoryId !== undefined)
+      requireCategoryAccess(actor, query.categoryId);
+    if (
+      actor.role === 'user' ||
+      (actor.role === 'moderator' && !actor.categoryIds.length)
+    )
       throw new HttpError(403, 'FORBIDDEN', 'Недостаточно полномочий.');
   } else if (query.status === 'draft')
     throw new HttpError(
@@ -71,6 +76,10 @@ export async function listEvents(
     status: query.status ?? { not: 'draft' },
   };
   if (query.categoryId !== undefined) where.categoryId = query.categoryId;
+  if (query.scope === 'managed' && actor?.role === 'moderator') {
+    where.categoryId = query.categoryId ?? { in: actor.categoryIds };
+    if (query.status === 'draft') where.authorId = actor.userId;
+  }
   if (query.search)
     where.question = {
       contains: query.search.replace(/[\\%_]/g, '\\$&'),
@@ -98,7 +107,17 @@ export async function listEvents(
 }
 
 export function visibleEvent(actor: Actor | null, id: number) {
-  return actor?.role === 'admin' ? { id } : { id, status: { not: 'draft' } };
+  if (actor?.role === 'admin') return { id };
+  const published = { status: { not: 'draft' } };
+  if (actor?.role === 'moderator')
+    return {
+      id,
+      OR: [
+        published,
+        { authorId: actor.userId, categoryId: { in: actor.categoryIds } },
+      ],
+    };
+  return { id, ...published };
 }
 
 export async function getEvent(

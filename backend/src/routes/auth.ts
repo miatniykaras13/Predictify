@@ -151,7 +151,21 @@ export async function authRoutes(app: FastifyInstance) {
       id,
       displayName,
       avatarUrl: await avatarUrl(avatarKey),
-      ...(own ? { email, role, categoryIds: [] } : {}),
+      ...(own
+        ? {
+            email,
+            role,
+            categoryIds:
+              role === 'moderator'
+                ? (
+                    await prisma.moderatorCategory.findMany({
+                      where: { userId: id },
+                      orderBy: { categoryId: 'asc' },
+                    })
+                  ).map((a) => a.categoryId)
+                : [],
+          }
+        : {}),
     };
   }
   async function owner(req: FastifyRequest, db?: Prisma.TransactionClient) {
