@@ -4,16 +4,9 @@ import type { Actor } from '../auth/sessions.js';
 import { unauthenticated } from '../auth/sessions.js';
 import { prisma } from '../db/prisma.js';
 import { HttpError } from '../http/errors.js';
+import type { EventStatus } from './status.js';
 
-export const EVENT_STATUSES = [
-  'draft',
-  'open',
-  'awaiting_result',
-  'calculating',
-  'completed',
-  'cancelled',
-] as const;
-export type EventStatus = (typeof EVENT_STATUSES)[number];
+export { EVENT_STATUSES, type EventStatus } from './status.js';
 
 export type CatalogQuery = {
   search?: string;
