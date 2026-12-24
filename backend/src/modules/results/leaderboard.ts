@@ -99,8 +99,12 @@ export async function listLeaderboard({
   return { items, total: safeNumber(rows[0]?.total ?? 0n) };
 }
 
-export async function findLeaderboardRank(userId: number, categoryId?: number) {
-  const [row] = await prisma.$queryRaw<RankRow[]>`
+export async function findLeaderboardRank(
+  userId: number,
+  categoryId?: number,
+  db: Prisma.TransactionClient = prisma,
+) {
+  const [row] = await db.$queryRaw<RankRow[]>`
     ${ranked(categoryId)}
     SELECT rank, points, correct_count AS "correctCount"
     FROM ranked WHERE user_id = ${userId}

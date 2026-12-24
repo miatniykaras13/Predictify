@@ -1,0 +1,298 @@
+diff --git a/frontend/src/app/styles.css b/frontend/src/app/styles.css
+index 367c87e..b6594e7 100644
+--- a/frontend/src/app/styles.css
++++ b/frontend/src/app/styles.css
+@@ -640,3 +640,23 @@ h2 {
+   gap: 0.75rem;
+   max-width: 32rem;
+ }
++
++.stats {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 1.5rem;
++}
++.stats dd {
++  margin: 0;
++  font-size: 1.5rem;
++}
++.history {
++  display: grid;
++  gap: 1rem;
++  padding: 0;
++  list-style: none;
++}
++.history li {
++  display: grid;
++  gap: 0.25rem;
++}
+diff --git a/frontend/src/features/auth/Account.tsx b/frontend/src/features/auth/Account.tsx
+index 078bde5..3c08103 100644
+--- a/frontend/src/features/auth/Account.tsx
++++ b/frontend/src/features/auth/Account.tsx
+@@ -4,6 +4,7 @@ import { Link, Navigate, useNavigate } from 'react-router';
+ import { Button, TextField, LoadingState } from '../../shared/ui';
+ import { ApiError, apiRequest } from '../../shared/api/apiRequest';
+ import { session } from './session';
++import { Cabinet } from '../cabinet/Cabinet';
+ import { useSessionStatus } from './useSessionStatus';
+ 
+ function message(e: unknown) {
+@@ -216,7 +217,12 @@ export function ProfilePage() {
+     return <LoadingState />;
+   if (status !== 'signed-in') return <Navigate to="/login" replace />;
+   const path = '/users/' + session.getUserId();
+-  return <Settings key={path} path={path} />;
++  return (
++    <>
++      <Cabinet key={'cabinet' + path} path={path} />
++      <Settings key={path} path={path} />
++    </>
++  );
+ }
+ function Settings({ path }: { path: string }) {
+   const [user, setUser] = useState<Profile>();
+diff --git a/frontend/src/features/cabinet/Cabinet.tsx b/frontend/src/features/cabinet/Cabinet.tsx
+new file mode 100644
+index 0000000..6fecc25
+--- /dev/null
++++ b/frontend/src/features/cabinet/Cabinet.tsx
+@@ -0,0 +1,54 @@
++import { useEffect, useState } from 'react';
++import { Button } from '../../shared/ui';
++import { getStats, type Stats } from './api';
++import { ForecastHistory } from './ForecastHistory';
++
++export function Cabinet({ path }: { path: string }) {
++  const [stats, setStats] = useState<Stats>();
++  const [failed, setFailed] = useState(false);
++  const [reload, setReload] = useState(0);
++  const refresh = () => setReload((value) => value + 1);
++
++  useEffect(() => {
++    const controller = new AbortController();
++    const { signal } = controller;
++    getStats(path, signal).then(
++      (value) => {
++        if (signal.aborted) return;
++        setStats(value);
++        setFailed(false);
++      },
++      () => {
++        if (!signal.aborted) setFailed(true);
++      },
++    );
++    return () => controller.abort();
++  }, [path, reload]);
++
++  return (
++    <section>
++      <h1>Личный кабинет</h1>
++      {failed && <p role="alert">Не удалось загрузить статистику.</p>}
++      {stats && (
++        <dl className="stats">
++          <div>
++            <dt>Баланс</dt>
++            <dd>{stats.balance}</dd>
++          </div>
++          <div>
++            <dt>Место</dt>
++            <dd>{stats.rank ?? '—'}</dd>
++          </div>
++          <div>
++            <dt>Точность</dt>
++            <dd>{stats.accuracy === null ? '—' : `${stats.accuracy}%`}</dd>
++          </div>
++        </dl>
++      )}
++      <Button variant="secondary" onClick={refresh}>
++        Обновить
++      </Button>
++      <ForecastHistory path={path} reload={reload} onRetry={refresh} />
++    </section>
++  );
++}
+diff --git a/frontend/src/features/cabinet/ForecastHistory.tsx b/frontend/src/features/cabinet/ForecastHistory.tsx
+new file mode 100644
+index 0000000..5730deb
+--- /dev/null
++++ b/frontend/src/features/cabinet/ForecastHistory.tsx
+@@ -0,0 +1,102 @@
++import { useEffect, useState } from 'react';
++import { Link } from 'react-router';
++import { Button, EmptyState, ErrorState, LoadingState } from '../../shared/ui';
++import {
++  getHistory,
++  statusLabels,
++  type HistoryItem,
++  type HistoryStatus,
++} from './api';
++
++type Page = { items: HistoryItem[]; total: number };
++
++export function ForecastHistory({
++  path,
++  reload,
++  onRetry,
++}: {
++  path: string;
++  reload: number;
++  onRetry: () => void;
++}) {
++  const [status, setStatus] = useState<HistoryStatus | ''>('');
++  const [offset, setOffset] = useState(0);
++  const key = `${status}:${offset}:${reload}`;
++  const [loaded, setLoaded] = useState<{ key: string; page?: Page }>();
++
++  useEffect(() => {
++    const controller = new AbortController();
++    const { signal } = controller;
++    getHistory(path, status, offset, signal).then(
++      (page) => {
++        if (!signal.aborted) setLoaded({ key, page });
++      },
++      () => {
++        if (!signal.aborted) setLoaded({ key });
++      },
++    );
++    return () => controller.abort();
++  }, [path, status, offset, key]);
++
++  const current = loaded?.key === key ? loaded : undefined;
++  const page = current?.page;
++
++  return (
++    <>
++      <h2>История прогнозов</h2>
++      <div className="field">
++        <label htmlFor="history-status">Статус</label>
++        <select
++          id="history-status"
++          value={status}
++          onChange={(e) => {
++            setStatus(e.target.value as HistoryStatus | '');
++            setOffset(0);
++          }}
++        >
++          <option value="">Все</option>
++          {Object.entries(statusLabels).map(([value, label]) => (
++            <option key={value} value={value}>
++              {label}
++            </option>
++          ))}
++        </select>
++      </div>
++      {!current && <LoadingState />}
++      {current && !page && <ErrorState onRetry={onRetry} />}
++      {page && !page.items.length && <EmptyState />}
++      <ul className="history">
++        {page?.items.map((item) => (
++          <li key={item.forecastId}>
++            <Link to={`/events/${item.eventId}`}>{item.question}</Link>
++            <span>Ваш выбор: {item.outcome.name}</span>
++            <span>Коэффициент: {item.appliedCoefficient.toFixed(2)}</span>
++            <span>
++              Результат:{' '}
++              {item.eventStatus === 'calculating'
++                ? 'Очки рассчитываются'
++                : statusLabels[item.status]}
++            </span>
++            <span>Начислено: {item.pointsAwarded ?? '—'}</span>
++          </li>
++        ))}
++      </ul>
++      <div className="filters">
++        <Button
++          variant="secondary"
++          disabled={offset === 0}
++          onClick={() => setOffset(Math.max(0, offset - 20))}
++        >
++          Назад
++        </Button>
++        <Button
++          variant="secondary"
++          disabled={!page || offset + 20 >= page.total}
++          onClick={() => setOffset(offset + 20)}
++        >
++          Дальше
++        </Button>
++      </div>
++    </>
++  );
++}
+diff --git a/frontend/src/features/cabinet/api.test.ts b/frontend/src/features/cabinet/api.test.ts
+new file mode 100644
+index 0000000..75b7ec4
+--- /dev/null
++++ b/frontend/src/features/cabinet/api.test.ts
+@@ -0,0 +1,16 @@
++import { afterEach, expect, it, vi } from 'vitest';
++import { session } from '../auth/session';
++import { getHistory } from './api';
++
++afterEach(() => vi.restoreAllMocks());
++
++it('builds history queries with and without a status', async () => {
++  const request = vi.spyOn(session, 'request').mockResolvedValue({});
++  const { signal } = new AbortController();
++  await getHistory('/users/1', '', 0, signal);
++  await getHistory('/users/1', 'correct', 20, signal);
++  expect(request.mock.calls.map(([path]) => path)).toEqual([
++    '/users/1/forecasts?limit=20&offset=0',
++    '/users/1/forecasts?limit=20&offset=20&status=correct',
++  ]);
++});
+diff --git a/frontend/src/features/cabinet/api.ts b/frontend/src/features/cabinet/api.ts
+new file mode 100644
+index 0000000..043cab9
+--- /dev/null
++++ b/frontend/src/features/cabinet/api.ts
+@@ -0,0 +1,48 @@
++import { session } from '../auth/session';
++
++export type Stats = {
++  balance: number;
++  rank: number | null;
++  correctCount: number;
++  settledCount: number;
++  accuracy: number | null;
++};
++
++export const statusLabels = {
++  active: 'Активный',
++  pending: 'Ожидает результата',
++  correct: 'Верный',
++  incorrect: 'Неверный',
++  cancelled: 'Отменён',
++};
++export type HistoryStatus = keyof typeof statusLabels;
++
++export type HistoryItem = {
++  forecastId: number;
++  updatedAt: string;
++  eventId: number;
++  question: string | null;
++  eventStatus: string;
++  status: HistoryStatus;
++  outcome: { id: number; name: string };
++  appliedCoefficient: number;
++  result: { outcomeId: number | null; reason: string | null } | null;
++  pointsAwarded: number | null;
++};
++
++export const getStats = (path: string, signal: AbortSignal) =>
++  session.request<Stats>(`${path}/stats`, { signal });
++
++export function getHistory(
++  path: string,
++  status: HistoryStatus | '',
++  offset: number,
++  signal: AbortSignal,
++) {
++  const query = new URLSearchParams({ limit: '20', offset: String(offset) });
++  if (status) query.set('status', status);
++  return session.request<{ items: HistoryItem[]; total: number }>(
++    `${path}/forecasts?${query}`,
++    { signal },
++  );
++}

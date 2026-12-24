@@ -14,3 +14,8 @@ export function requireCategoryAccess(actor: Actor, categoryId: number) {
     return;
   throw new HttpError(403, 'FORBIDDEN', 'Нет доступа к этой категории.');
 }
+
+export function requireOwner(actor: Actor, userId: number): void {
+  if (actor.userId !== userId)
+    throw new HttpError(403, 'FORBIDDEN', 'Доступны только свои данные.');
+}

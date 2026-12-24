@@ -4,7 +4,7 @@ import type { Actor } from '../auth/sessions.js';
 import { unauthenticated } from '../auth/sessions.js';
 import { prisma } from '../db/prisma.js';
 import { HttpError } from '../http/errors.js';
-import type { PublicResult } from '../modules/results/type.js';
+import { latestRevision, toPublicResult } from './result.js';
 import type { EventStatus } from './status.js';
 
 export { EVENT_STATUSES, type EventStatus } from './status.js';
@@ -134,22 +134,7 @@ export async function readEvent(
       criteria: true,
       verificationSource: true,
       clarification: true,
-      resultRevisions: {
-        orderBy: { revision: 'desc' },
-        take: 1,
-        include: {
-          version: {
-            select: {
-              outcomeId: true,
-              revisions: {
-                orderBy: { revision: 'asc' },
-                take: 1,
-                select: { createdAt: true },
-              },
-            },
-          },
-        },
-      },
+      resultRevisions: latestRevision,
       outcomes: {
         ...outcomes,
         select: {
@@ -167,19 +152,7 @@ export async function readEvent(
     resultRevisions: [latest],
     ...details
   } = event;
-  const result: PublicResult | null = latest
-    ? {
-        revision: latest.revision,
-        outcomeId: latest.version?.outcomeId ?? null,
-        explanation: latest.explanation,
-        source: latest.source,
-        confirmedAt:
-          latest.version?.revisions[0]?.createdAt.toISOString() ?? null,
-        reason: latest.reason,
-        cancelledAt:
-          latest.kind === 'cancel' ? latest.createdAt.toISOString() : null,
-      }
-    : null;
+  const result = toPublicResult(latest);
   const finalOutcomes = eventOutcomes.flatMap(({ id, forecastResult }) =>
     forecastResult && event.closedAt
       ? [

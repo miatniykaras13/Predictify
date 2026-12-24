@@ -12,6 +12,7 @@ import { eventRoutes } from './routes/events.js';
 import { outcomeRoutes } from './routes/outcomes.js';
 import { resultRoutes } from './routes/results.js';
 import { leaderboardRoutes } from './routes/leaderboard.js';
+import { cabinetRoutes } from './routes/cabinet.js';
 import { HttpError } from './http/errors.js';
 
 export function buildApp(config = authConfig()) {
@@ -31,6 +32,7 @@ export function buildApp(config = authConfig()) {
   app.register(outcomeRoutes, { prefix: '/api' });
   app.register(resultRoutes, { prefix: '/api' });
   app.register(leaderboardRoutes, { prefix: '/api' });
+  app.register(cabinetRoutes, { prefix: '/api' });
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof HttpError) {
       if (error.retryAfter) reply.header('Retry-After', error.retryAfter);

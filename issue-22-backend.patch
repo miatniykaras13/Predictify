@@ -1,0 +1,488 @@
+diff --git a/backend/src/access.ts b/backend/src/access.ts
+index e5dcfbc..7738382 100644
+--- a/backend/src/access.ts
++++ b/backend/src/access.ts
+@@ -14,3 +14,8 @@ export function requireCategoryAccess(actor: Actor, categoryId: number) {
+     return;
+   throw new HttpError(403, 'FORBIDDEN', 'Нет доступа к этой категории.');
+ }
++
++export function requireOwner(actor: Actor, userId: number): void {
++  if (actor.userId !== userId)
++    throw new HttpError(403, 'FORBIDDEN', 'Доступны только свои данные.');
++}
+diff --git a/backend/src/app.ts b/backend/src/app.ts
+index cccc5c3..c6cd174 100644
+--- a/backend/src/app.ts
++++ b/backend/src/app.ts
+@@ -12,6 +12,7 @@ import { eventRoutes } from './routes/events.js';
+ import { outcomeRoutes } from './routes/outcomes.js';
+ import { resultRoutes } from './routes/results.js';
+ import { leaderboardRoutes } from './routes/leaderboard.js';
++import { cabinetRoutes } from './routes/cabinet.js';
+ import { HttpError } from './http/errors.js';
+ 
+ export function buildApp(config = authConfig()) {
+@@ -31,6 +32,7 @@ export function buildApp(config = authConfig()) {
+   app.register(outcomeRoutes, { prefix: '/api' });
+   app.register(resultRoutes, { prefix: '/api' });
+   app.register(leaderboardRoutes, { prefix: '/api' });
++  app.register(cabinetRoutes, { prefix: '/api' });
+   app.setErrorHandler((error, request, reply) => {
+     if (error instanceof HttpError) {
+       if (error.retryAfter) reply.header('Retry-After', error.retryAfter);
+diff --git a/backend/src/events/catalog.ts b/backend/src/events/catalog.ts
+index 055af3c..7711937 100644
+--- a/backend/src/events/catalog.ts
++++ b/backend/src/events/catalog.ts
+@@ -4,7 +4,7 @@ import type { Actor } from '../auth/sessions.js';
+ import { unauthenticated } from '../auth/sessions.js';
+ import { prisma } from '../db/prisma.js';
+ import { HttpError } from '../http/errors.js';
+-import type { PublicResult } from '../modules/results/type.js';
++import { latestRevision, toPublicResult } from './result.js';
+ import type { EventStatus } from './status.js';
+ 
+ export { EVENT_STATUSES, type EventStatus } from './status.js';
+@@ -134,22 +134,7 @@ export async function readEvent(
+       criteria: true,
+       verificationSource: true,
+       clarification: true,
+-      resultRevisions: {
+-        orderBy: { revision: 'desc' },
+-        take: 1,
+-        include: {
+-          version: {
+-            select: {
+-              outcomeId: true,
+-              revisions: {
+-                orderBy: { revision: 'asc' },
+-                take: 1,
+-                select: { createdAt: true },
+-              },
+-            },
+-          },
+-        },
+-      },
++      resultRevisions: latestRevision,
+       outcomes: {
+         ...outcomes,
+         select: {
+@@ -167,19 +152,7 @@ export async function readEvent(
+     resultRevisions: [latest],
+     ...details
+   } = event;
+-  const result: PublicResult | null = latest
+-    ? {
+-        revision: latest.revision,
+-        outcomeId: latest.version?.outcomeId ?? null,
+-        explanation: latest.explanation,
+-        source: latest.source,
+-        confirmedAt:
+-          latest.version?.revisions[0]?.createdAt.toISOString() ?? null,
+-        reason: latest.reason,
+-        cancelledAt:
+-          latest.kind === 'cancel' ? latest.createdAt.toISOString() : null,
+-      }
+-    : null;
++  const result = toPublicResult(latest);
+   const finalOutcomes = eventOutcomes.flatMap(({ id, forecastResult }) =>
+     forecastResult && event.closedAt
+       ? [
+diff --git a/backend/src/events/result.ts b/backend/src/events/result.ts
+new file mode 100644
+index 0000000..4599433
+--- /dev/null
++++ b/backend/src/events/result.ts
+@@ -0,0 +1,35 @@
++import type { Prisma } from '../../generated/prisma/client.js';
++import type { PublicResult } from '../modules/results/type.js';
++
++export const latestRevision = {
++  orderBy: { revision: 'desc' },
++  take: 1,
++  include: {
++    version: {
++      select: {
++        outcomeId: true,
++        revisions: {
++          orderBy: { revision: 'asc' },
++          take: 1,
++          select: { createdAt: true },
++        },
++      },
++    },
++  },
++} satisfies Prisma.Event$resultRevisionsArgs;
++
++type Revision = Prisma.ResultRevisionGetPayload<typeof latestRevision>;
++
++export function toPublicResult(latest?: Revision): PublicResult | null {
++  if (!latest) return null;
++  return {
++    revision: latest.revision,
++    outcomeId: latest.version?.outcomeId ?? null,
++    explanation: latest.explanation,
++    source: latest.source,
++    confirmedAt: latest.version?.revisions[0]?.createdAt.toISOString() ?? null,
++    reason: latest.reason,
++    cancelledAt:
++      latest.kind === 'cancel' ? latest.createdAt.toISOString() : null,
++  };
++}
+diff --git a/backend/src/modules/cabinet/history.ts b/backend/src/modules/cabinet/history.ts
+new file mode 100644
+index 0000000..a12330e
+--- /dev/null
++++ b/backend/src/modules/cabinet/history.ts
+@@ -0,0 +1,95 @@
++import { Prisma } from '../../../generated/prisma/client.js';
++import { prisma } from '../../db/prisma.js';
++import { latestRevision, toPublicResult } from '../../events/result.js';
++import { computeOutcomeCoefficients } from '../../forecasts/coefficients.js';
++import { activeAwards } from '../results/awards.js';
++import type { HistoryQuery } from './schemas.js';
++
++type Status = NonNullable<HistoryQuery['status']>;
++
++const filters: Record<Status, Prisma.ForecastWhereInput> = {
++  active: { event: { status: 'open' } },
++  pending: { event: { status: { in: ['awaiting_result', 'calculating'] } } },
++  correct: { awards: { some: { ...activeAwards, points: { gt: 0 } } } },
++  incorrect: { awards: { some: { ...activeAwards, points: 0 } } },
++  cancelled: { event: { status: 'cancelled' } },
++};
++
++const include = {
++  outcome: { select: { id: true, name: true } },
++  awards: { where: activeAwards, select: { points: true } },
++  event: {
++    select: {
++      question: true,
++      status: true,
++      resultRevisions: latestRevision,
++      outcomes: {
++        select: {
++          id: true,
++          forecastResult: { select: { appliedCoefficient: true } },
++          _count: { select: { forecasts: true } },
++        },
++      },
++    },
++  },
++} satisfies Prisma.ForecastInclude;
++
++type Row = Prisma.ForecastGetPayload<{ include: typeof include }>;
++
++// Снимок есть после закрытия; до него (и при отмене из open) считаем по голосам.
++function coefficient({ event, outcomeId }: Row) {
++  const snapshot = event.outcomes.find(
++    ({ id }) => id === outcomeId,
++  )?.forecastResult;
++  if (snapshot) return snapshot.appliedCoefficient.toNumber();
++  const current = computeOutcomeCoefficients(
++    event.outcomes.map(({ id, _count }) => ({ id, votes: _count.forecasts })),
++  ).find(({ id }) => id === outcomeId);
++  if (!current) throw new Error('Forecast outcome is missing');
++  return current.coefficientHundredths / 100;
++}
++
++function historyStatus(eventStatus: string, points: number | null): Status {
++  if (eventStatus === 'open') return 'active';
++  if (eventStatus === 'cancelled') return 'cancelled';
++  if (eventStatus !== 'completed') return 'pending';
++  if (points === null) throw new Error('Completed forecast has no award');
++  return points > 0 ? 'correct' : 'incorrect';
++}
++
++function toItem(row: Row) {
++  const points = row.awards[0]?.points ?? null;
++  return {
++    forecastId: row.id,
++    updatedAt: row.updatedAt.toISOString(),
++    eventId: row.eventId,
++    question: row.event.question,
++    eventStatus: row.event.status,
++    status: historyStatus(row.event.status, points),
++    outcome: row.outcome,
++    appliedCoefficient: coefficient(row),
++    result: toPublicResult(row.event.resultRevisions[0]),
++    pointsAwarded: points,
++  };
++}
++
++export async function listHistory(
++  userId: number,
++  { status, limit, offset }: HistoryQuery,
++) {
++  const where = { userId, ...(status && filters[status]) };
++  const [total, rows] = await prisma.$transaction(
++    [
++      prisma.forecast.count({ where }),
++      prisma.forecast.findMany({
++        where,
++        include,
++        orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
++        take: limit,
++        skip: offset,
++      }),
++    ],
++    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
++  );
++  return { items: rows.map(toItem), total };
++}
+diff --git a/backend/src/modules/cabinet/schemas.ts b/backend/src/modules/cabinet/schemas.ts
+new file mode 100644
+index 0000000..7adabf0
+--- /dev/null
++++ b/backend/src/modules/cabinet/schemas.ts
+@@ -0,0 +1,17 @@
++import { z } from 'zod';
++
++const integer = z.string().regex(/^\d+$/).transform(Number);
++
++export const ownerParams = z.strictObject({
++  id: integer.pipe(z.int32().positive()),
++});
++
++export const historyQuery = z.strictObject({
++  status: z
++    .enum(['active', 'pending', 'correct', 'incorrect', 'cancelled'])
++    .optional(),
++  limit: integer.pipe(z.int().min(1).max(100)).default(20),
++  offset: integer.pipe(z.int().nonnegative()).default(0),
++});
++
++export type HistoryQuery = z.infer<typeof historyQuery>;
+diff --git a/backend/src/modules/cabinet/stats.ts b/backend/src/modules/cabinet/stats.ts
+new file mode 100644
+index 0000000..4667cf3
+--- /dev/null
++++ b/backend/src/modules/cabinet/stats.ts
+@@ -0,0 +1,29 @@
++import { Prisma } from '../../../generated/prisma/client.js';
++import { prisma } from '../../db/prisma.js';
++import { activeAwards } from '../results/awards.js';
++import { findLeaderboardRank } from '../results/leaderboard.js';
++
++export function getStats(userId: number) {
++  return prisma.$transaction(
++    async (db) => {
++      const { rank, points, correctCount } = await findLeaderboardRank(
++        userId,
++        undefined,
++        db,
++      );
++      const settledCount = await db.forecastAward.count({
++        where: { ...activeAwards, forecast: { userId } },
++      });
++      return {
++        balance: points,
++        rank,
++        correctCount,
++        settledCount,
++        accuracy: settledCount
++          ? Math.round((10000 * correctCount) / settledCount) / 100
++          : null,
++      };
++    },
++    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
++  );
++}
+diff --git a/backend/src/modules/results/leaderboard.ts b/backend/src/modules/results/leaderboard.ts
+index e97c6bb..a99a7ea 100644
+--- a/backend/src/modules/results/leaderboard.ts
++++ b/backend/src/modules/results/leaderboard.ts
+@@ -99,8 +99,12 @@ export async function listLeaderboard({
+   return { items, total: safeNumber(rows[0]?.total ?? 0n) };
+ }
+ 
+-export async function findLeaderboardRank(userId: number, categoryId?: number) {
+-  const [row] = await prisma.$queryRaw<RankRow[]>`
++export async function findLeaderboardRank(
++  userId: number,
++  categoryId?: number,
++  db: Prisma.TransactionClient = prisma,
++) {
++  const [row] = await db.$queryRaw<RankRow[]>`
+     ${ranked(categoryId)}
+     SELECT rank, points, correct_count AS "correctCount"
+     FROM ranked WHERE user_id = ${userId}
+diff --git a/backend/src/routes/cabinet.ts b/backend/src/routes/cabinet.ts
+new file mode 100644
+index 0000000..cee12f0
+--- /dev/null
++++ b/backend/src/routes/cabinet.ts
+@@ -0,0 +1,26 @@
++import type { FastifyInstance, FastifyRequest } from 'fastify';
++import { requireOwner } from '../access.js';
++import { requireActor } from '../auth/sessions.js';
++import { listHistory } from '../modules/cabinet/history.js';
++import { historyQuery, ownerParams } from '../modules/cabinet/schemas.js';
++import { getStats } from '../modules/cabinet/stats.js';
++
++async function ownerId(request: FastifyRequest) {
++  const actor = await requireActor(request);
++  const { id } = ownerParams.parse(request.params);
++  requireOwner(actor, id);
++  return id;
++}
++
++export async function cabinetRoutes(app: FastifyInstance): Promise<void> {
++  app.addHook('onRequest', async (_request, reply) => {
++    reply.header('Cache-Control', 'private, no-store');
++  });
++  app.get('/users/:id/stats', async (request) =>
++    getStats(await ownerId(request)),
++  );
++  app.get('/users/:id/forecasts', async (request) => {
++    const id = await ownerId(request);
++    return listHistory(id, historyQuery.parse(request.query));
++  });
++}
+diff --git a/backend/test/cabinet.integration.test.ts b/backend/test/cabinet.integration.test.ts
+new file mode 100644
+index 0000000..1402dec
+--- /dev/null
++++ b/backend/test/cabinet.integration.test.ts
+@@ -0,0 +1,140 @@
++import { randomUUID } from 'node:crypto';
++import { afterAll, describe, expect, it } from 'vitest';
++import { prisma } from '../src/db/prisma.js';
++import { settleResults } from '../src/modules/results/settlement.js';
++import {
++  app,
++  cleanupTestData,
++  createActor,
++  createCategory,
++} from './harness.js';
++
++describe.runIf(process.env.EVENTS_INTEGRATION === '1')('cabinet', () => {
++  afterAll(cleanupTestData);
++
++  it('follows every status without exposing other users', async () => {
++    const admin = await createActor();
++    const winner = await createActor('user');
++    const loser = await createActor('user');
++    const category = await createCategory(randomUUID());
++    const event = await prisma.event.create({
++      data: {
++        authorId: admin.userId,
++        categoryId: category.id,
++        status: 'open',
++        closesAt: new Date(Date.now() + 600_000),
++        publishedAt: new Date(),
++        outcomes: {
++          create: [
++            { name: 'Да', normalizedName: 'да', position: 1 },
++            { name: 'Нет', normalizedName: 'нет', position: 2 },
++          ],
++        },
++      },
++      include: { outcomes: { orderBy: { position: 'asc' } } },
++    });
++    const [yes, no] = event.outcomes;
++    if (!yes || !no) throw new Error('Fixture requires two outcomes');
++
++    const send = async (
++      path: string,
++      payload: object,
++      method: 'POST' | 'PATCH' | 'PUT' = 'POST',
++      headers = admin,
++    ) => {
++      const url = `/api/events/${event.id}${path}`;
++      const res = await app.inject({ method, url, headers, payload });
++      expect(res.statusCode).toBeLessThan(300);
++    };
++    const get = async (user: typeof winner, path: string) =>
++      (
++        await app.inject({
++          url: `/api/users/${user.userId}/${path}`,
++          headers: user,
++        })
++      ).json();
++    const only = async (user: typeof winner) =>
++      (await get(user, 'forecasts')).items[0];
++    const settle = () => settleResults({ error() {} }, 500);
++
++    expect(await get(winner, 'stats')).toEqual({
++      balance: 0,
++      rank: null,
++      correctCount: 0,
++      settledCount: 0,
++      accuracy: null,
++    });
++    await send('/forecast', { outcomeId: yes.id }, 'PUT', winner);
++    await send('/forecast', { outcomeId: no.id }, 'PUT', loser);
++    expect(await only(winner)).toMatchObject({
++      status: 'active',
++      appliedCoefficient: 2,
++      pointsAwarded: null,
++    });
++
++    const foreign = `/api/users/${winner.userId}/forecasts`;
++    expect((await app.inject(foreign)).statusCode).toBe(401);
++    for (const headers of [loser, admin])
++      expect((await app.inject({ url: foreign, headers })).statusCode).toBe(
++        403,
++      );
++
++    await send('/close', { reason: 'Приём завершён' });
++    expect(await only(winner)).toMatchObject({ status: 'pending' });
++
++    await send('/result', {
++      expectedStatus: 'awaiting_result',
++      expectedRevision: 0,
++      outcomeId: yes.id,
++      explanation: 'Итоги',
++      source: 'Протокол',
++    });
++    expect(await only(winner)).toMatchObject({
++      status: 'pending',
++      pointsAwarded: null,
++    });
++    await settle();
++    expect(await only(winner)).toMatchObject({
++      status: 'correct',
++      pointsAwarded: 200,
++    });
++    expect(await only(loser)).toMatchObject({
++      status: 'incorrect',
++      pointsAwarded: 0,
++    });
++    expect((await get(winner, 'forecasts?status=correct')).total).toBe(1);
++    expect((await get(winner, 'forecasts?status=incorrect')).total).toBe(0);
++    expect(await get(loser, 'stats')).toMatchObject({
++      balance: 0,
++      settledCount: 1,
++      accuracy: 0,
++    });
++
++    await send('/result/correct', {
++      expectedStatus: 'completed',
++      expectedRevision: 1,
++      outcomeId: no.id,
++      explanation: 'Итоги',
++      source: 'Протокол',
++      reason: 'Ошибка',
++    });
++    await settle();
++    expect(await get(winner, 'stats')).toMatchObject({ balance: 0 });
++    expect(await get(loser, 'stats')).toMatchObject({ balance: 200 });
++
++    await send('/cancel', {
++      expectedStatus: 'completed',
++      expectedRevision: 2,
++      reason: 'Отмена',
++    });
++    expect(await only(loser)).toMatchObject({
++      status: 'cancelled',
++      pointsAwarded: null,
++    });
++    expect(await get(loser, 'stats')).toMatchObject({
++      balance: 0,
++      settledCount: 0,
++      accuracy: null,
++    });
++  });
++});
