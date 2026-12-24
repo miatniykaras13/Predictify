@@ -107,6 +107,200 @@ describe.runIf(process.env.EVENTS_INTEGRATION === '1')(
   () => {
     afterAll(cleanupTestData);
 
+    it('validates leaderboard filters and separates public and personal access', async () => {
+      const actor = await createActor();
+      const category = await createCategory(randomUUID());
+      const query = `categoryId=${category.id}`;
+      const empty = await app.inject(`/api/leaderboard?${query}`);
+      expect(empty.statusCode).toBe(200);
+      expect(empty.json()).toEqual({ items: [], total: 0 });
+      expect((await app.inject('/api/leaderboard/me')).statusCode).toBe(401);
+      const mine = await app.inject({
+        url: `/api/leaderboard/me?${query}`,
+        headers: actor,
+      });
+      expect(mine.statusCode).toBe(200);
+      expect(mine.headers['cache-control']).toBe('private, no-store');
+      expect(mine.json()).toEqual({ rank: null, points: 0, correctCount: 0 });
+      for (const invalid of [
+        'categoryId=0',
+        'categoryId=2147483648',
+        'categoryId=1.5',
+        'categoryId=1&categoryId=2',
+        'limit=0',
+        'limit=101',
+        'offset=-1',
+        'offset=9007199254740992',
+        'extra=1',
+      ]) {
+        expect(
+          (await app.inject(`/api/leaderboard?${invalid}`)).statusCode,
+        ).toBe(400);
+      }
+      expect(
+        (
+          await app.inject({
+            url: '/api/leaderboard/me?limit=1',
+            headers: actor,
+          })
+        ).statusCode,
+      ).toBe(400);
+    });
+
+    it('ranks ties across pages and reflects settlement, corrections and cancellations by category', async () => {
+      const first = await createActor('admin');
+      const second = await createActor('moderator');
+      const third = await createActor('user');
+      const target = await fixture(first);
+      const other = await fixture(first);
+      const query = `categoryId=${target.category.id}`;
+      const otherQuery = `categoryId=${other.category.id}`;
+      const list = async (filters: string) => {
+        const reply = await app.inject(`/api/leaderboard?${filters}`);
+        expect(reply.statusCode).toBe(200);
+        return reply.json();
+      };
+      const mine = async (headers: Headers, filters: string) => {
+        const reply = await app.inject({
+          url: `/api/leaderboard/me?${filters}`,
+          headers,
+        });
+        expect(reply.statusCode).toBe(200);
+        return reply.json();
+      };
+      const outside = { rank: null, points: 0, correctCount: 0 };
+      for (const [voter, outcome] of [
+        [first, target.yes],
+        [second, target.yes],
+        [third, target.no],
+      ] as const) {
+        expect((await target.vote(outcome.id, voter)).statusCode).toBe(200);
+      }
+      expect((await other.vote(other.yes.id, third)).statusCode).toBe(200);
+      expect((await other.close()).statusCode).toBe(200);
+      expect((await other.confirm(other.yes.id)).statusCode).toBe(202);
+      await settleResults(log, 2);
+
+      expect((await target.close()).statusCode).toBe(200);
+      expect((await target.confirm(target.yes.id)).statusCode).toBe(202);
+      expect(await list(query)).toEqual({ items: [], total: 0 });
+      expect(await mine(first, query)).toEqual(outside);
+      await settleResults(log, 2);
+      await prisma.category.update({
+        where: { id: target.category.id },
+        data: { archivedAt: new Date() },
+      });
+
+      for (const [offset, voter, rank, points, correctCount] of [
+        [0, first, 1, 150, 1],
+        [1, second, 1, 150, 1],
+        [2, third, 3, 0, 0],
+      ] as const) {
+        const user = await prisma.user.findUniqueOrThrow({
+          where: { id: voter.userId },
+        });
+        expect(await list(`${query}&limit=1&offset=${offset}`)).toEqual({
+          items: [
+            {
+              rank,
+              points,
+              correctCount,
+              user: {
+                id: user.id,
+                displayName: user.displayName,
+                avatarUrl: null,
+              },
+            },
+          ],
+          total: 3,
+        });
+        expect(await mine(voter, query)).toEqual({
+          rank,
+          points,
+          correctCount,
+        });
+      }
+      expect(await list(`${query}&limit=1&offset=3`)).toEqual({
+        items: [],
+        total: 3,
+      });
+      expect(await mine(third, otherQuery)).toEqual({
+        rank: 1,
+        points: 100,
+        correctCount: 1,
+      });
+      expect(await list('')).toMatchObject({
+        items: expect.arrayContaining([
+          expect.objectContaining({
+            user: expect.objectContaining({ id: third.userId }),
+            points: 100,
+            correctCount: 1,
+          }),
+        ]),
+      });
+
+      const correction = {
+        ...completed(1),
+        ...evidence,
+        outcomeId: target.no.id,
+        reason: 'Исправлен протокол',
+      };
+      expect(
+        (await target.send('/result/correct', correction)).statusCode,
+      ).toBe(202);
+      let checks = 0;
+      await settleResults(log, 2, () => ++checks > 2);
+      expect(await list(query)).toEqual({ items: [], total: 0 });
+      expect(await mine(third, query)).toEqual(outside);
+      expect(await mine(third, otherQuery)).toEqual({
+        rank: 1,
+        points: 100,
+        correctCount: 1,
+      });
+
+      await settleResults(log, 2);
+      expect(await mine(third, query)).toEqual({
+        rank: 1,
+        points: 300,
+        correctCount: 1,
+      });
+      expect(await mine(first, query)).toEqual({
+        rank: 2,
+        points: 0,
+        correctCount: 0,
+      });
+      expect(await mine(second, query)).toEqual({
+        rank: 2,
+        points: 0,
+        correctCount: 0,
+      });
+      expect(await list('')).toMatchObject({
+        items: expect.arrayContaining([
+          expect.objectContaining({
+            user: expect.objectContaining({ id: third.userId }),
+            points: 400,
+            correctCount: 2,
+          }),
+        ]),
+      });
+
+      expect(
+        (
+          await target.send('/cancel', {
+            ...completed(2),
+            reason: 'Итоги аннулированы',
+          })
+        ).statusCode,
+      ).toBe(200);
+      expect(await list(query)).toEqual({ items: [], total: 0 });
+      expect(await mine(first, query)).toEqual(outside);
+      expect(await mine(third, otherQuery)).toEqual({
+        rank: 1,
+        points: 100,
+        correctCount: 1,
+      });
+    });
+
     it('cancels before the deadline without creating a snapshot, then preserves a snapshot after expiry', async () => {
       const admin = await createActor();
       const moderator = await createActor('moderator');
