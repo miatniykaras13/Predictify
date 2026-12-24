@@ -4,6 +4,7 @@ import type { Actor } from '../auth/sessions.js';
 import { unauthenticated } from '../auth/sessions.js';
 import { prisma } from '../db/prisma.js';
 import { HttpError } from '../http/errors.js';
+import type { PublicResult } from '../modules/results/type.js';
 import type { EventStatus } from './status.js';
 
 export { EVENT_STATUSES, type EventStatus } from './status.js';
@@ -113,12 +114,19 @@ export function visibleEvent(actor: Actor | null, id: number) {
   return { id, ...published };
 }
 
-export async function getEvent(
+export function getEvent(actor: Actor | null, id: number, origin: string) {
+  return prisma.$transaction((db) => readEvent(db, actor, id, origin), {
+    isolationLevel: 'RepeatableRead',
+  });
+}
+
+export async function readEvent(
+  db: Prisma.TransactionClient,
   actor: Actor | null,
   id: number,
   origin: string,
 ) {
-  const event = await prisma.event.findUnique({
+  const event = await db.event.findUnique({
     where: visibleEvent(actor, id),
     select: {
       ...summary,
@@ -126,6 +134,22 @@ export async function getEvent(
       criteria: true,
       verificationSource: true,
       clarification: true,
+      resultRevisions: {
+        orderBy: { revision: 'desc' },
+        take: 1,
+        include: {
+          version: {
+            select: {
+              outcomeId: true,
+              revisions: {
+                orderBy: { revision: 'asc' },
+                take: 1,
+                select: { createdAt: true },
+              },
+            },
+          },
+        },
+      },
       outcomes: {
         ...outcomes,
         select: {
@@ -138,7 +162,24 @@ export async function getEvent(
     },
   });
   if (!event) throw new HttpError(404, 'NOT_FOUND', 'Событие не найдено.');
-  const { outcomes: eventOutcomes, ...details } = event;
+  const {
+    outcomes: eventOutcomes,
+    resultRevisions: [latest],
+    ...details
+  } = event;
+  const result: PublicResult | null = latest
+    ? {
+        revision: latest.revision,
+        outcomeId: latest.version?.outcomeId ?? null,
+        explanation: latest.explanation,
+        source: latest.source,
+        confirmedAt:
+          latest.version?.revisions[0]?.createdAt.toISOString() ?? null,
+        reason: latest.reason,
+        cancelledAt:
+          latest.kind === 'cancel' ? latest.createdAt.toISOString() : null,
+      }
+    : null;
   const finalOutcomes = eventOutcomes.flatMap(({ id, forecastResult }) =>
     forecastResult && event.closedAt
       ? [
@@ -158,6 +199,6 @@ export async function getEvent(
       position,
     })),
     closureSnapshot: finalOutcomes.length ? { outcomes: finalOutcomes } : null,
-    result: null,
+    result,
   };
 }

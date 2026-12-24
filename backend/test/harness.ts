@@ -58,7 +58,24 @@ export async function cleanupTestData() {
     select: { targetId: true },
   });
   await prisma.auditLog.deleteMany({ where: { actorUserId: actors } });
-  await prisma.event.deleteMany({ where: { authorId: actors } });
+  const events = await prisma.event.findMany({
+    where: { authorId: actors },
+    select: { id: true },
+  });
+  const eventId = { in: events.map(({ id }) => id) };
+  await prisma.$transaction([
+    prisma.auditLog.deleteMany({
+      where: { targetType: 'event', targetId: eventId },
+    }),
+    prisma.event.updateMany({
+      where: { id: eventId, currentVersionId: { not: null } },
+      data: { status: 'awaiting_result', currentVersionId: null },
+    }),
+    prisma.forecastAward.deleteMany({ where: { eventId } }),
+    prisma.resultRevision.deleteMany({ where: { eventId } }),
+    prisma.resultVersion.deleteMany({ where: { eventId } }),
+    prisma.event.deleteMany({ where: { id: eventId } }),
+  ]);
   await prisma.moderatorCategory.deleteMany({ where: { userId: actors } });
   await prisma.category.deleteMany({
     where: {

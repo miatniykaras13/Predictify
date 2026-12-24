@@ -4,6 +4,7 @@ import type { AppOutletContext } from '../../app/AppLayout';
 import { ApiError } from '../../shared/api/apiRequest';
 import { Button, ErrorState, LoadingState, Textarea } from '../../shared/ui';
 import { describeManageError } from '../manage/api';
+import { EventHistory } from '../manage/EventHistory';
 import {
   closeEvent,
   describeCatalogError,
@@ -11,6 +12,7 @@ import {
   type EventDetails,
 } from './api';
 import { ForecastPicker } from './ForecastPicker';
+import { EventResult } from './EventResult';
 import { formatDateTime, statusLabels, timeZoneLabel } from './format';
 
 export function EventPage() {
@@ -51,6 +53,30 @@ function EventPageContent({ eventId }: { eventId: string }) {
     };
   }, [eventId, reloadKey]);
 
+  const calculating = event?.status === 'calculating';
+  useEffect(() => {
+    if (!calculating) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const updated = await getEvent(eventId, signal);
+        if (signal.aborted) return;
+        setEvent(updated);
+        if (updated.status !== 'calculating') return;
+      } catch {
+        if (signal.aborted) return;
+      }
+      timer = setTimeout(() => void poll(), 3000);
+    }
+    timer = setTimeout(() => void poll(), 3000);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [calculating, eventId]);
+
   if (status === 'loading')
     return <LoadingState description="Загружаем карточку события." />;
 
@@ -65,13 +91,16 @@ function EventPageContent({ eventId }: { eventId: string }) {
       </>
     );
 
+  const isAdmin = profile?.role === 'admin';
+  const canManage =
+    isAdmin ||
+    (profile?.role === 'moderator' &&
+      profile.categoryIds.includes(event.category.id));
   const canClose =
     event.status === 'open' &&
     event.closesAt &&
     Date.parse(event.closesAt) > Date.now() &&
-    (profile?.role === 'admin' ||
-      (profile?.role === 'moderator' &&
-        profile.categoryIds.includes(event.category.id)));
+    canManage;
 
   return (
     <>
@@ -134,6 +163,20 @@ function EventPageContent({ eventId }: { eventId: string }) {
             }}
           />
         )}
+        <EventResult
+          key={`${event.status}:${event.result?.revision ?? 0}`}
+          event={event}
+          canManage={canManage}
+          isAdmin={isAdmin}
+          onSaved={(updated) => {
+            setCloseNotice('');
+            setEvent(updated);
+          }}
+          onConflict={(message) => {
+            setCloseNotice(message);
+            setReloadKey((key) => key + 1);
+          }}
+        />
         <ForecastPicker key={event.id} event={event} />
 
         <section>
@@ -141,6 +184,9 @@ function EventPageContent({ eventId }: { eventId: string }) {
           <p>{event.criteria ?? '—'}</p>
           <p>Источник проверки: {event.verificationSource ?? '—'}</p>
         </section>
+        {canManage && (
+          <EventHistory eventId={event.id} updatedAt={event.updatedAt} />
+        )}
       </article>
     </>
   );

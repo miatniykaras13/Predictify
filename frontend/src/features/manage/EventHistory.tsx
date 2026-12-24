@@ -11,6 +11,11 @@ const actionLabels: Record<string, string> = {
   'event.updated': 'Изменён текст события',
   'event.closed': 'Приём прогнозов закрыт досрочно',
   'event.auto_closed': 'Приём прогнозов закрыт по сроку',
+  'event.cancelled': 'Событие отменено',
+  'result.confirmed': 'Результат подтверждён',
+  'result.corrected': 'Исход исправлен',
+  'result.edited': 'Пояснение или источник изменены',
+  'result.completed': 'Расчёт очков завершён',
   'event.image.updated': 'Изображение обновлено',
   'event.image.deleted': 'Изображение удалено',
 };
@@ -22,7 +27,7 @@ function field(snapshot: unknown, key: string) {
 }
 
 function HistoryChanges({ entry }: { entry: AuditEntry }) {
-  if (entry.action === 'event.closed' && entry.reason)
+  if (entry.action !== 'event.updated' && entry.reason)
     return <p className="event-history__changes">{entry.reason}</p>;
 
   if (

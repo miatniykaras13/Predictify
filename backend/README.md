@@ -72,6 +72,22 @@ npm run db:generate
 
 Импортируйте общий `prisma` из `src/db/prisma.ts`. Внутри `prisma.$transaction` передавайте клиент транзакции во все связанные операции, включая `requireActor(request, tx)`. Для блокировок PostgreSQL модуль авторизации использует параметризованный `$executeRaw`. Блокировки по ключу защищают лимиты и заявки, а `FOR UPDATE` синхронизирует вход и ротацию сессии с изменениями записей.
 
+## Результаты событий
+
+После миграции `20261224040000_event_results` backend подбирает незавершённые расчёты при запуске и затем с интервалом `SETTLEMENT_POLL_MS` (10 000 мс по умолчанию). Размер порции задаёт `SETTLEMENT_BATCH_SIZE` (500 прогнозов по умолчанию). Для проверок команд и восстановления используйте `EVENTS_INTEGRATION=1 npm test -- test/results.integration.test.ts` с отдельной тестовой БД.
+
+До первой записи результата порядок снятия миграции можно проверить на тестовой БД. Сначала снимите внешний ключ текущей версии вместе с колонкой, затем таблицы начислений, редакций и версий. После появления редакций эти таблицы содержат историю, поэтому сохраняйте их при откате приложения.
+
+```sql
+BEGIN;
+DROP INDEX app.events_calculating_updated_id;
+ALTER TABLE app.events DROP COLUMN current_version_id;
+DROP TABLE app.forecast_awards, app.result_revisions, app.result_versions;
+DROP INDEX app.forecasts_user_history, app.forecasts_event_id_id_key;
+SELECT to_regclass('app.result_versions'), to_regclass('app.forecast_results');
+ROLLBACK;
+```
+
 ## Правила схемы
 
 1. Каждое изменение PostgreSQL оформляется отдельной версионируемой миграцией.
