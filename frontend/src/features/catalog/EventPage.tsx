@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { Button, ErrorState, LoadingState } from '../../shared/ui';
+import { ErrorState, LoadingState } from '../../shared/ui';
 import { describeCatalogError, getEvent, type EventDetails } from './api';
+import { ForecastPicker } from './ForecastPicker';
 import { formatDateTime, statusLabels, timeZoneLabel } from './format';
 
 export function EventPage() {
@@ -101,27 +102,7 @@ export function EventPage() {
           </dl>
         </section>
 
-        <section>
-          <h2>Исходы</h2>
-          {event.outcomes.length === 0 ? (
-            <p>Исходы ещё не заданы.</p>
-          ) : (
-            <ul className="outcome-list">
-              {event.outcomes.map((outcome) => (
-                <li className="outcome-card" key={outcome.id}>
-                  <h3>{outcome.name}</h3>
-                  <Button variant="secondary" disabled>
-                    Выбрать прогноз
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className="event-details__note">
-            Выбор прогноза и коэффициенты появятся после подключения модуля
-            прогнозов.
-          </p>
-        </section>
+        <ForecastPicker key={event.id} event={event} />
 
         <section>
           <h2>Условия определения результата</h2>
