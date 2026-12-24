@@ -52,20 +52,28 @@ describe.runIf(process.env.EVENTS_INTEGRATION === '1')(
         payload: { reason: 'Проверка завершена' },
       });
       expect(closed.statusCode).toBe(200);
+      expect(closed.json()).toEqual({
+        eventId: event.id,
+        status: 'awaiting_result',
+      });
       const stored = await prisma.event.findUniqueOrThrow({
         where: { id: event.id },
       });
-      expect(stored.status).toBe('calculating');
-      expect(stored.closedAt).not.toBeNull();
-      expect(stored.closureSnapshot).toMatchObject({
-        totalForecasts: 0,
-        outcomes: [
-          { name: 'Да', forecastCount: 0, coefficientHundredths: 200 },
-          { name: 'Нет', forecastCount: 0, coefficientHundredths: 200 },
-        ],
-      });
+      expect(stored.status).toBe('awaiting_result');
+      expect(stored.closedAt!.getTime()).toBeLessThan(
+        event.closesAt!.getTime(),
+      );
+      const card = await app.inject({ url: `/api/events/${event.id}` });
+      expect(card.json().closureSnapshot.outcomes).toMatchObject([
+        { forecastCount: 0, coefficient: 2 },
+        { forecastCount: 0, coefficient: 2 },
+      ]);
       const audit = await prisma.auditLog.findFirstOrThrow({
-        where: { targetType: 'event', targetId: event.id, action: 'event.closed' },
+        where: {
+          targetType: 'event',
+          targetId: event.id,
+          action: 'event.closed',
+        },
       });
       expect(audit.reason).toBe('Проверка завершена');
       expect(audit.actorUserId).toBe(moderator.userId);
@@ -85,6 +93,15 @@ describe.runIf(process.env.EVENTS_INTEGRATION === '1')(
         payload: { reason: 'Повтор' },
       });
       expect(repeated.statusCode).toBe(409);
+      expect(
+        await prisma.auditLog.count({
+          where: {
+            targetType: 'event',
+            targetId: event.id,
+            action: 'event.closed',
+          },
+        }),
+      ).toBe(1);
     });
 
     it('automatically closes events at or after the deadline', async () => {
@@ -105,17 +122,34 @@ describe.runIf(process.env.EVENTS_INTEGRATION === '1')(
           },
         },
       });
-      expect(await closeExpiredEvents()).toBeGreaterThanOrEqual(1);
+      const moderator = await createActor('moderator');
+      await prisma.moderatorCategory.create({
+        data: { userId: moderator.userId, categoryId: category.id },
+      });
+      const lateClose = await app.inject({
+        method: 'POST',
+        url: `/api/events/${event.id}/close`,
+        headers: moderator,
+        payload: { reason: 'Слишком поздно' },
+      });
+      expect(lateClose.statusCode).toBe(409);
+      await Promise.all([
+        closeExpiredEvents(app.log),
+        closeExpiredEvents(app.log),
+      ]);
       const stored = await prisma.event.findUniqueOrThrow({
         where: { id: event.id },
       });
-      expect(stored.status).toBe('calculating');
-      expect(stored.closedAt).not.toBeNull();
-      expect(
-        await prisma.auditLog.findFirst({
-          where: { targetId: event.id, action: 'event.auto_closed' },
-        }),
-      ).not.toBeNull();
+      expect(stored.status).toBe('awaiting_result');
+      expect(stored.closedAt).toEqual(event.closesAt);
+      const history = await app.inject({
+        url: `/api/events/${event.id}/history`,
+        headers: moderator,
+      });
+      expect(history.statusCode).toBe(200);
+      expect(history.json().items).toMatchObject([
+        { action: 'event.auto_closed', actorUserId: null },
+      ]);
     });
 
     it('normalizes names, enforces permissions, archives and deletes', async () => {

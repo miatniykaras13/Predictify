@@ -1,52 +1,32 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useOutletContext, useParams } from 'react-router';
+import type { AppOutletContext } from '../../app/AppLayout';
+import { ApiError } from '../../shared/api/apiRequest';
 import { Button, ErrorState, LoadingState, Textarea } from '../../shared/ui';
+import { describeManageError } from '../manage/api';
 import {
   closeEvent,
   describeCatalogError,
   getEvent,
   type EventDetails,
 } from './api';
-import { session } from '../auth/session';
-import { useSessionStatus } from '../auth/useSessionStatus';
+import { ForecastPicker } from './ForecastPicker';
 import { formatDateTime, statusLabels, timeZoneLabel } from './format';
 
 export function EventPage() {
   const { eventId = '' } = useParams();
+  return <EventPageContent key={eventId} eventId={eventId} />;
+}
+
+function EventPageContent({ eventId }: { eventId: string }) {
   const [event, setEvent] = useState<EventDetails | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(
     'loading',
   );
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
-  const [reason, setReason] = useState('');
-  const [closeError, setCloseError] = useState('');
-  const [closing, setClosing] = useState(false);
-  const [profile, setProfile] = useState<{
-    role: string;
-    categoryIds: number[];
-  } | null>(null);
-  const sessionStatus = useSessionStatus();
-  const userId = session.getUserId();
-
-  useEffect(() => {
-    if (sessionStatus !== 'signed-in' || !userId) {
-      setProfile(null);
-      return;
-    }
-    const controller = new AbortController();
-    session
-      .request<{ role: string; categoryIds: number[] }>(`/users/${userId}`, {
-        signal: controller.signal,
-      })
-      .then((user) => {
-        if (!controller.signal.aborted) setProfile(user);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setProfile(null);
-      });
-    return () => controller.abort();
-  }, [sessionStatus, userId]);
+  const [closeNotice, setCloseNotice] = useState('');
+  const { profile } = useOutletContext<AppOutletContext>();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -85,30 +65,13 @@ export function EventPage() {
       </>
     );
 
-  const canClose = Boolean(
-    profile &&
-      event.status === 'open' &&
-      (profile.role === 'admin' ||
-        (profile.role === 'moderator' &&
-          profile.categoryIds.includes(event.category.id))),
-  );
-
-  async function submitClose(eventTarget: FormEvent<HTMLFormElement>) {
-    eventTarget.preventDefault();
-    setCloseError('');
-    setClosing(true);
-    try {
-      await closeEvent(eventId, reason);
-      setReason('');
-      setReloadKey((key) => key + 1);
-    } catch {
-      setCloseError(
-        'Не удалось закрыть приём прогнозов. Проверьте права доступа и состояние события.',
-      );
-    } finally {
-      setClosing(false);
-    }
-  }
+  const canClose =
+    event.status === 'open' &&
+    event.closesAt &&
+    Date.parse(event.closesAt) > Date.now() &&
+    (profile?.role === 'admin' ||
+      (profile?.role === 'moderator' &&
+        profile.categoryIds.includes(event.category.id)));
 
   return (
     <>
@@ -161,70 +124,17 @@ export function EventPage() {
           </dl>
         </section>
 
+        {closeNotice && <p role="status">{closeNotice}</p>}
         {canClose && (
-          <section className="event-close-panel">
-            <h2>Закрыть приём прогнозов</h2>
-            <p>
-              После закрытия новые прогнозы приниматься не будут. Повторное
-              открытие невозможно.
-            </p>
-            <form onSubmit={submitClose}>
-              <Textarea
-                label="Причина закрытия"
-                value={reason}
-                onChange={(event) => setReason(event.target.value)}
-                required
-                maxLength={1000}
-                rows={3}
-              />
-              {closeError && <p role="alert">{closeError}</p>}
-              <Button type="submit" disabled={closing || !reason.trim()}>
-                {closing ? 'Закрываем…' : 'Закрыть приём'}
-              </Button>
-            </form>
-          </section>
+          <EventCloseForm
+            eventId={event.id}
+            onUpdate={(message) => {
+              setCloseNotice(message);
+              setReloadKey((key) => key + 1);
+            }}
+          />
         )}
-
-        {event.closureSnapshot && (
-          <section>
-            <h2>Зафиксированные коэффициенты</h2>
-            <p className="event-details__note">
-              Прогнозов на момент закрытия: {event.closureSnapshot.totalForecasts}
-            </p>
-            <ul className="outcome-list">
-              {event.closureSnapshot.outcomes.map((outcome) => (
-                <li className="outcome-card" key={outcome.outcomeId}>
-                  <span>{outcome.name} · {outcome.forecastCount} прогнозов</span>
-                  <strong>{(outcome.coefficientHundredths / 100).toFixed(2)}</strong>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-
-        <section>
-          <h2>Исходы</h2>
-          {event.outcomes.length === 0 ? (
-            <p>Исходы ещё не заданы.</p>
-          ) : (
-            <ul className="outcome-list">
-              {event.outcomes.map((outcome) => (
-                <li className="outcome-card" key={outcome.id}>
-                  <h3>{outcome.name}</h3>
-                  <Button variant="secondary" disabled>
-                    Выбрать прогноз
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
-          {!event.closureSnapshot && (
-            <p className="event-details__note">
-              Выбор прогноза и текущие коэффициенты появятся после подключения
-              модуля прогнозов.
-            </p>
-          )}
-        </section>
+        <ForecastPicker key={event.id} event={event} />
 
         <section>
           <h2>Условия определения результата</h2>
@@ -233,5 +143,54 @@ export function EventPage() {
         </section>
       </article>
     </>
+  );
+}
+
+function EventCloseForm({
+  eventId,
+  onUpdate,
+}: {
+  eventId: number;
+  onUpdate: (message: string) => void;
+}) {
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState('');
+  const [closing, setClosing] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError('');
+    setClosing(true);
+    try {
+      await closeEvent(eventId, reason);
+      onUpdate('Приём прогнозов закрыт.');
+    } catch (cause) {
+      const message = describeManageError(cause);
+      if (cause instanceof ApiError && cause.status === 409) onUpdate(message);
+      else setError(message);
+    } finally {
+      setClosing(false);
+    }
+  }
+
+  return (
+    <section className="event-close-panel">
+      <h2>Закрыть приём прогнозов</h2>
+      <p>Закрытие необратимо.</p>
+      <form onSubmit={submit}>
+        <Textarea
+          label="Причина закрытия"
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
+          required
+          maxLength={1000}
+          rows={3}
+        />
+        {error && <p role="alert">{error}</p>}
+        <Button type="submit" disabled={closing || !reason.trim()}>
+          {closing ? 'Закрываем…' : 'Закрыть приём'}
+        </Button>
+      </form>
+    </section>
   );
 }

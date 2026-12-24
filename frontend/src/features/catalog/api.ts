@@ -20,16 +20,6 @@ export type EventSummary = {
   publishedAt: string | null;
   closesAt: string | null;
   closedAt: string | null;
-  closureSnapshot: {
-    capturedAt: string;
-    totalForecasts: number;
-    outcomes: {
-      outcomeId: number;
-      name: string;
-      forecastCount: number;
-      coefficientHundredths: number;
-    }[];
-  } | null;
   expectedResultAt: string | null;
 };
 
@@ -39,6 +29,13 @@ export type EventDetails = EventSummary & {
   verificationSource: string | null;
   clarification: string | null;
   outcomes: { id: number; name: string; position: number }[];
+  closureSnapshot: {
+    outcomes: {
+      outcomeId: number;
+      forecastCount: number;
+      coefficient: number;
+    }[];
+  } | null;
   result: unknown | null;
 };
 
@@ -66,8 +63,8 @@ export function getEvents(
 export const getEvent = (eventId: string | number, signal?: AbortSignal) =>
   apiRequest<EventDetails>(`/events/${eventId}`, { signal });
 
-export const closeEvent = (eventId: string | number, reason: string) =>
-  session.request<{ eventId: number; status: 'calculating' }>(
+export const closeEvent = (eventId: number, reason: string) =>
+  session.request<{ eventId: number; status: 'awaiting_result' }>(
     `/events/${eventId}/close`,
     { method: 'POST', json: { reason } },
   );

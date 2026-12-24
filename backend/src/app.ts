@@ -2,13 +2,14 @@ import { moderatorRoutes } from './routes/moderators.js';
 import Fastify from 'fastify';
 import sensible from '@fastify/sensible';
 import { healthRoutes } from './routes/health.js';
-
+import { forecastRoutes } from './routes/forecasts.js';
 import cookie from '@fastify/cookie';
 import { ZodError } from 'zod';
 import { authConfig } from './auth/config.js';
 import { authRoutes } from './routes/auth.js';
 import { categoryRoutes } from './routes/categories.js';
 import { eventRoutes } from './routes/events.js';
+import { outcomeRoutes } from './routes/outcomes.js';
 import { HttpError } from './http/errors.js';
 
 export function buildApp(config = authConfig()) {
@@ -24,6 +25,8 @@ export function buildApp(config = authConfig()) {
   app.register(authRoutes, { prefix: '/api' });
   app.register(categoryRoutes, { prefix: '/api' });
   app.register(eventRoutes, { prefix: '/api' });
+  app.register(forecastRoutes, { prefix: '/api' });
+  app.register(outcomeRoutes, { prefix: '/api' });
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof HttpError) {
       if (error.retryAfter) reply.header('Retry-After', error.retryAfter);
