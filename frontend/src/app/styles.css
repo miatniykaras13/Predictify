@@ -640,3 +640,23 @@ h2 {
   gap: 0.75rem;
   max-width: 32rem;
 }
+
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+}
+.stats dd {
+  margin: 0;
+  font-size: 1.5rem;
+}
+.history {
+  display: grid;
+  gap: 1rem;
+  padding: 0;
+  list-style: none;
+}
+.history li {
+  display: grid;
+  gap: 0.25rem;
+}

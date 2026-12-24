@@ -4,6 +4,7 @@ import { Link, Navigate, useNavigate } from 'react-router';
 import { Button, TextField, LoadingState } from '../../shared/ui';
 import { ApiError, apiRequest } from '../../shared/api/apiRequest';
 import { session } from './session';
+import { Cabinet } from '../cabinet/Cabinet';
 import { useSessionStatus } from './useSessionStatus';
 
 function message(e: unknown) {
@@ -216,7 +217,12 @@ export function ProfilePage() {
     return <LoadingState />;
   if (status !== 'signed-in') return <Navigate to="/login" replace />;
   const path = '/users/' + session.getUserId();
-  return <Settings key={path} path={path} />;
+  return (
+    <>
+      <Cabinet key={'cabinet' + path} path={path} />
+      <Settings key={path} path={path} />
+    </>
+  );
 }
 function Settings({ path }: { path: string }) {
   const [user, setUser] = useState<Profile>();
