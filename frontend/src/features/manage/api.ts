@@ -111,6 +111,7 @@ export type AuditEntry = {
   occurredAt: string;
   actorUserId: number | null;
   action: string;
+  reason: string | null;
   before: unknown;
   after: unknown;
 };

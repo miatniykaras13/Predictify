@@ -127,6 +127,7 @@ model Outcome {
   normalizedName String @map("normalized_name") @db.Text
   position       Int
   forecasts      Forecast[]
+  forecastResult ForecastResult?
 
   @@unique([eventId, position], map: "outcomes_event_position_key")
   @@unique([eventId, normalizedName], map: "outcomes_event_name_key")
@@ -150,6 +151,18 @@ model Forecast {
   @@unique([userId, eventId], map: "forecasts_user_event_key")
   @@index([eventId, outcomeId], map: "forecasts_event_outcome")
   @@map("forecasts")
+  @@schema("app")
+}
+
+model ForecastResult {
+  eventId            Int     @map("event_id")
+  outcomeId          Int     @map("outcome_id")
+  voteCount          Int     @map("vote_count")
+  appliedCoefficient Decimal @map("applied_coefficient") @db.Decimal(4, 2)
+  outcome            Outcome @relation(fields: [eventId, outcomeId], references: [eventId, id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([eventId, outcomeId])
+  @@map("forecast_results")
   @@schema("app")
 }
 

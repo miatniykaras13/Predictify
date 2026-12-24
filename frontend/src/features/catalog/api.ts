@@ -1,4 +1,5 @@
 import { ApiError, apiRequest } from '../../shared/api/apiRequest';
+import { session } from '../auth/session';
 
 export type CategoryRef = { id: number; name: string };
 export type EventStatus =
@@ -28,6 +29,13 @@ export type EventDetails = EventSummary & {
   verificationSource: string | null;
   clarification: string | null;
   outcomes: { id: number; name: string; position: number }[];
+  closureSnapshot: {
+    outcomes: {
+      outcomeId: number;
+      forecastCount: number;
+      coefficient: number;
+    }[];
+  } | null;
   result: unknown | null;
 };
 
@@ -54,6 +62,12 @@ export function getEvents(
 
 export const getEvent = (eventId: string | number, signal?: AbortSignal) =>
   apiRequest<EventDetails>(`/events/${eventId}`, { signal });
+
+export const closeEvent = (eventId: number, reason: string) =>
+  session.request<{ eventId: number; status: 'awaiting_result' }>(
+    `/events/${eventId}/close`,
+    { method: 'POST', json: { reason } },
+  );
 
 export function describeCatalogError(error: unknown): string {
   if (error instanceof ApiError) {

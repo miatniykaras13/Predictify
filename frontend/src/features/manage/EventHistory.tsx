@@ -9,6 +9,8 @@ const actionLabels: Record<string, string> = {
   'draft.updated': 'Черновик изменён',
   'event.published': 'Событие опубликовано',
   'event.updated': 'Изменён текст события',
+  'event.closed': 'Приём прогнозов закрыт досрочно',
+  'event.auto_closed': 'Приём прогнозов закрыт по сроку',
   'event.image.updated': 'Изображение обновлено',
   'event.image.deleted': 'Изображение удалено',
 };
@@ -20,6 +22,9 @@ function field(snapshot: unknown, key: string) {
 }
 
 function HistoryChanges({ entry }: { entry: AuditEntry }) {
+  if (entry.action === 'event.closed' && entry.reason)
+    return <p className="event-history__changes">{entry.reason}</p>;
+
   if (
     entry.action === 'event.image.updated' ||
     entry.action === 'event.image.deleted'

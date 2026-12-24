@@ -164,6 +164,38 @@ describe.runIf(process.env.EVENTS_INTEGRATION === '1')(
       expect((await save(yes.id)).statusCode).toBe(409);
     });
 
+    it('freezes the last forecast even when a replacement races with closing', async () => {
+      const { event, yes, no, user, url, save } = await fixture();
+      const admin = await createActor();
+      expect((await save(yes.id)).statusCode).toBe(200);
+      const [replacement, closed] = await Promise.all([
+        save(no.id),
+        app.inject({
+          method: 'POST',
+          url: `/api/events/${event.id}/close`,
+          headers: admin,
+          payload: { reason: 'Завершилось событие' },
+        }),
+      ]);
+      expect(closed.statusCode).toBe(200);
+      expect([200, 409]).toContain(replacement.statusCode);
+      const winner = replacement.statusCode === 200 ? no.id : yes.id;
+      const rows = await prisma.forecastResult.findMany({
+        where: { eventId: event.id },
+      });
+      expect(rows).toHaveLength(2);
+      for (const row of rows) {
+        expect(row.voteCount).toBe(row.outcomeId === winner ? 1 : 0);
+        expect(row.appliedCoefficient.toNumber()).toBe(
+          row.outcomeId === winner ? 1 : 10,
+        );
+      }
+      expect((await app.inject({ url, headers: user })).json().outcomeId).toBe(
+        winner,
+      );
+      expect((await save(no.id)).statusCode).toBe(409);
+    });
+
     it('rejects a request that waits for the event lock past the deadline', async () => {
       const { event, yes, save } = await fixture();
       let pending: ReturnType<typeof save> | undefined;

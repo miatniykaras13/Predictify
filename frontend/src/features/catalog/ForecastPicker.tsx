@@ -43,6 +43,7 @@ export function ForecastPicker({ event }: { event: EventDetails }) {
     );
     return () => controller.abort();
   }, [event.id, event.status]);
+  const currentQuotes = event.status === 'open' ? quotes : undefined;
   return (
     <section>
       <h2>Исходы</h2>
@@ -51,7 +52,7 @@ export function ForecastPicker({ event }: { event: EventDetails }) {
       ) : sessionStatus === 'signed-in' ? (
         <SignedInForecastPicker
           event={event}
-          quotes={quotes}
+          quotes={currentQuotes}
           onSaved={setQuotes}
         />
       ) : (
@@ -60,10 +61,10 @@ export function ForecastPicker({ event }: { event: EventDetails }) {
             {event.outcomes.map((outcome) => (
               <li className="outcome-card" key={outcome.id}>
                 <h3>{outcome.name}</h3>
-                <QuoteDetails
-                  quote={quotes?.outcomes.find(
-                    (entry) => entry.outcomeId === outcome.id,
-                  )}
+                <OutcomeDetails
+                  event={event}
+                  outcomeId={outcome.id}
+                  quotes={currentQuotes}
                 />
               </li>
             ))}
@@ -77,7 +78,7 @@ export function ForecastPicker({ event }: { event: EventDetails }) {
         </>
       )}
       {quoteError && <p role="alert">{quoteError}</p>}
-      {quotes && (
+      {currentQuotes && (
         <p>
           Коэффициенты и предварительная награда могут измениться до закрытия
           приёма прогнозов.
@@ -87,11 +88,26 @@ export function ForecastPicker({ event }: { event: EventDetails }) {
   );
 }
 
-function QuoteDetails({
-  quote,
+function OutcomeDetails({
+  event,
+  outcomeId,
+  quotes,
 }: {
-  quote?: ForecastQuotes['outcomes'][number];
+  event: EventDetails;
+  outcomeId: number;
+  quotes?: ForecastQuotes;
 }) {
+  const finalQuote = event.closureSnapshot?.outcomes.find(
+    (entry) => entry.outcomeId === outcomeId,
+  );
+  if (finalQuote)
+    return (
+      <p>
+        Голосов — {finalQuote.forecastCount}. Итоговый коэффициент —{' '}
+        {coefficientFormat.format(finalQuote.coefficient)}.
+      </p>
+    );
+  const quote = quotes?.outcomes.find((entry) => entry.outcomeId === outcomeId);
   if (!quote) return null;
   return (
     <p>
@@ -199,10 +215,10 @@ function SignedInForecastPicker({
         {event.outcomes.map((outcome) => (
           <li className="outcome-card" key={outcome.id}>
             <h3>{outcome.name}</h3>
-            <QuoteDetails
-              quote={quotes?.outcomes.find(
-                (entry) => entry.outcomeId === outcome.id,
-              )}
+            <OutcomeDetails
+              event={event}
+              outcomeId={outcome.id}
+              quotes={quotes}
             />
             {canVote && (
               <Button

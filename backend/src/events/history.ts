@@ -49,7 +49,16 @@ export function getEventHistory(
         };
         const publishedRecords: Prisma.AuditLogWhereInput = {
           OR: [
-            { action: { in: ['event.published', 'event.updated'] } },
+            {
+              action: {
+                in: [
+                  'event.published',
+                  'event.updated',
+                  'event.closed',
+                  'event.auto_closed',
+                ],
+              },
+            },
             {
               action: { in: ['event.image.updated', 'event.image.deleted'] },
               OR: EVENT_STATUSES.filter((status) => status !== 'draft').map(

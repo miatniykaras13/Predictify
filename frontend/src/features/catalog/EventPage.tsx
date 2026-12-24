@@ -1,18 +1,32 @@
-import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router';
-import { ErrorState, LoadingState } from '../../shared/ui';
-import { describeCatalogError, getEvent, type EventDetails } from './api';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Link, useOutletContext, useParams } from 'react-router';
+import type { AppOutletContext } from '../../app/AppLayout';
+import { ApiError } from '../../shared/api/apiRequest';
+import { Button, ErrorState, LoadingState, Textarea } from '../../shared/ui';
+import { describeManageError } from '../manage/api';
+import {
+  closeEvent,
+  describeCatalogError,
+  getEvent,
+  type EventDetails,
+} from './api';
 import { ForecastPicker } from './ForecastPicker';
 import { formatDateTime, statusLabels, timeZoneLabel } from './format';
 
 export function EventPage() {
   const { eventId = '' } = useParams();
+  return <EventPageContent key={eventId} eventId={eventId} />;
+}
+
+function EventPageContent({ eventId }: { eventId: string }) {
   const [event, setEvent] = useState<EventDetails | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(
     'loading',
   );
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+  const [closeNotice, setCloseNotice] = useState('');
+  const { profile } = useOutletContext<AppOutletContext>();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -50,6 +64,14 @@ export function EventPage() {
         <Link to="/events">Вернуться к каталогу</Link>
       </>
     );
+
+  const canClose =
+    event.status === 'open' &&
+    event.closesAt &&
+    Date.parse(event.closesAt) > Date.now() &&
+    (profile?.role === 'admin' ||
+      (profile?.role === 'moderator' &&
+        profile.categoryIds.includes(event.category.id)));
 
   return (
     <>
@@ -102,6 +124,16 @@ export function EventPage() {
           </dl>
         </section>
 
+        {closeNotice && <p role="status">{closeNotice}</p>}
+        {canClose && (
+          <EventCloseForm
+            eventId={event.id}
+            onUpdate={(message) => {
+              setCloseNotice(message);
+              setReloadKey((key) => key + 1);
+            }}
+          />
+        )}
         <ForecastPicker key={event.id} event={event} />
 
         <section>
@@ -111,5 +143,54 @@ export function EventPage() {
         </section>
       </article>
     </>
+  );
+}
+
+function EventCloseForm({
+  eventId,
+  onUpdate,
+}: {
+  eventId: number;
+  onUpdate: (message: string) => void;
+}) {
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState('');
+  const [closing, setClosing] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError('');
+    setClosing(true);
+    try {
+      await closeEvent(eventId, reason);
+      onUpdate('Приём прогнозов закрыт.');
+    } catch (cause) {
+      const message = describeManageError(cause);
+      if (cause instanceof ApiError && cause.status === 409) onUpdate(message);
+      else setError(message);
+    } finally {
+      setClosing(false);
+    }
+  }
+
+  return (
+    <section className="event-close-panel">
+      <h2>Закрыть приём прогнозов</h2>
+      <p>Закрытие необратимо.</p>
+      <form onSubmit={submit}>
+        <Textarea
+          label="Причина закрытия"
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
+          required
+          maxLength={1000}
+          rows={3}
+        />
+        {error && <p role="alert">{error}</p>}
+        <Button type="submit" disabled={closing || !reason.trim()}>
+          {closing ? 'Закрываем…' : 'Закрыть приём'}
+        </Button>
+      </form>
+    </section>
   );
 }

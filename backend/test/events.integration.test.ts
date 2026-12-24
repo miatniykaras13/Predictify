@@ -2,6 +2,7 @@ import { client } from '../src/storage.js';
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { prisma } from '../src/db/prisma.js';
+import { closeExpiredEvents } from '../src/events/closing.js';
 import {
   app,
   cleanupTestData,
@@ -13,6 +14,143 @@ describe.runIf(process.env.EVENTS_INTEGRATION === '1')(
   'categories and event catalog on migrated database',
   () => {
     afterAll(cleanupTestData);
+
+    it('closes an event once, stores a snapshot and audits the reason', async () => {
+      const moderator = await createActor('moderator');
+      const category = await createCategory('Закрытие ' + randomUUID());
+      await prisma.moderatorCategory.create({
+        data: { userId: moderator.userId, categoryId: category.id },
+      });
+      const event = await prisma.event.create({
+        data: {
+          authorId: moderator.userId,
+          categoryId: category.id,
+          status: 'open',
+          question: 'Тест закрытия',
+          closesAt: new Date(Date.now() + 60_000),
+          outcomes: {
+            create: [
+              { name: 'Да', normalizedName: 'да', position: 1 },
+              { name: 'Нет', normalizedName: 'нет', position: 2 },
+            ],
+          },
+        },
+      });
+
+      const missingReason = await app.inject({
+        method: 'POST',
+        url: `/api/events/${event.id}/close`,
+        headers: moderator,
+        payload: { reason: '   ' },
+      });
+      expect(missingReason.statusCode).toBe(400);
+
+      const closed = await app.inject({
+        method: 'POST',
+        url: `/api/events/${event.id}/close`,
+        headers: moderator,
+        payload: { reason: 'Проверка завершена' },
+      });
+      expect(closed.statusCode).toBe(200);
+      expect(closed.json()).toEqual({
+        eventId: event.id,
+        status: 'awaiting_result',
+      });
+      const stored = await prisma.event.findUniqueOrThrow({
+        where: { id: event.id },
+      });
+      expect(stored.status).toBe('awaiting_result');
+      expect(stored.closedAt!.getTime()).toBeLessThan(
+        event.closesAt!.getTime(),
+      );
+      const card = await app.inject({ url: `/api/events/${event.id}` });
+      expect(card.json().closureSnapshot.outcomes).toMatchObject([
+        { forecastCount: 0, coefficient: 2 },
+        { forecastCount: 0, coefficient: 2 },
+      ]);
+      const audit = await prisma.auditLog.findFirstOrThrow({
+        where: {
+          targetType: 'event',
+          targetId: event.id,
+          action: 'event.closed',
+        },
+      });
+      expect(audit.reason).toBe('Проверка завершена');
+      expect(audit.actorUserId).toBe(moderator.userId);
+
+      const unauthorized = await app.inject({
+        method: 'POST',
+        url: `/api/events/${event.id}/close`,
+        headers: await createActor('user'),
+        payload: { reason: 'Не моя категория' },
+      });
+      expect(unauthorized.statusCode).toBe(403);
+
+      const repeated = await app.inject({
+        method: 'POST',
+        url: `/api/events/${event.id}/close`,
+        headers: moderator,
+        payload: { reason: 'Повтор' },
+      });
+      expect(repeated.statusCode).toBe(409);
+      expect(
+        await prisma.auditLog.count({
+          where: {
+            targetType: 'event',
+            targetId: event.id,
+            action: 'event.closed',
+          },
+        }),
+      ).toBe(1);
+    });
+
+    it('automatically closes events at or after the deadline', async () => {
+      const admin = await createActor();
+      const category = await createCategory('Автозакрытие ' + randomUUID());
+      const event = await prisma.event.create({
+        data: {
+          authorId: admin.userId,
+          categoryId: category.id,
+          status: 'open',
+          question: 'Просроченное событие',
+          closesAt: new Date(Date.now() - 1_000),
+          outcomes: {
+            create: [
+              { name: 'Первый', normalizedName: 'первый', position: 1 },
+              { name: 'Второй', normalizedName: 'второй', position: 2 },
+            ],
+          },
+        },
+      });
+      const moderator = await createActor('moderator');
+      await prisma.moderatorCategory.create({
+        data: { userId: moderator.userId, categoryId: category.id },
+      });
+      const lateClose = await app.inject({
+        method: 'POST',
+        url: `/api/events/${event.id}/close`,
+        headers: moderator,
+        payload: { reason: 'Слишком поздно' },
+      });
+      expect(lateClose.statusCode).toBe(409);
+      await Promise.all([
+        closeExpiredEvents(app.log),
+        closeExpiredEvents(app.log),
+      ]);
+      const stored = await prisma.event.findUniqueOrThrow({
+        where: { id: event.id },
+      });
+      expect(stored.status).toBe('awaiting_result');
+      expect(stored.closedAt).toEqual(event.closesAt);
+      const history = await app.inject({
+        url: `/api/events/${event.id}/history`,
+        headers: moderator,
+      });
+      expect(history.statusCode).toBe(200);
+      expect(history.json().items).toMatchObject([
+        { action: 'event.auto_closed', actorUserId: null },
+      ]);
+    });
 
     it('normalizes names, enforces permissions, archives and deletes', async () => {
       const admin = await createActor('admin');

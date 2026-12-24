@@ -9,6 +9,7 @@ import {
   visibleEvent,
   EVENT_STATUSES,
 } from '../events/catalog.js';
+import { closeEvent } from '../events/closing.js';
 import { createEventsService } from '../events/drafts.js';
 import {
   discardImage,
@@ -43,6 +44,18 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
     if (request.headers.authorization)
       reply.header('Cache-Control', 'private, no-store');
   });
+  app.post('/events/:eventId/close', async (request) => {
+    const { eventId } = idParam.parse(request.params);
+    await prisma.$transaction(async (db) => {
+      const actor = await requireActor(request, db, { lockUser: true });
+      const { reason } = z
+        .strictObject({ reason: z.string().trim().min(1).max(1000) })
+        .parse(request.body);
+      await closeEvent(db, eventId, { actor, reason });
+    });
+    return { eventId, status: 'awaiting_result' };
+  });
+
   app.get('/events', async (request) => {
     const actor = await getOptionalActor(request);
     return listEvents(actor, querySchema.parse(request.query), app.auth.origin);

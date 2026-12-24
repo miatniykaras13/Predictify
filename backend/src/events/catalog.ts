@@ -133,9 +133,38 @@ export async function getEvent(
       criteria: true,
       verificationSource: true,
       clarification: true,
-      outcomes,
+      outcomes: {
+        ...outcomes,
+        select: {
+          ...outcomes.select,
+          forecastResult: {
+            select: { voteCount: true, appliedCoefficient: true },
+          },
+        },
+      },
     },
   });
   if (!event) throw new HttpError(404, 'NOT_FOUND', 'Событие не найдено.');
-  return { ...withImage(event, origin), result: null };
+  const { outcomes: eventOutcomes, ...details } = event;
+  const finalOutcomes = eventOutcomes.flatMap(({ id, forecastResult }) =>
+    forecastResult && event.closedAt
+      ? [
+          {
+            outcomeId: id,
+            forecastCount: forecastResult.voteCount,
+            coefficient: forecastResult.appliedCoefficient.toNumber(),
+          },
+        ]
+      : [],
+  );
+  return {
+    ...withImage(details, origin),
+    outcomes: eventOutcomes.map(({ id, name, position }) => ({
+      id,
+      name,
+      position,
+    })),
+    closureSnapshot: finalOutcomes.length ? { outcomes: finalOutcomes } : null,
+    result: null,
+  };
 }
