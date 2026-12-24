@@ -1,28 +1,21 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Link, useNavigate, useOutletContext } from 'react-router';
 import { getCategories, type Category } from '../categories/api';
 import { statusLabels } from '../catalog/format';
 import type { EventDetails } from '../catalog/api';
+import { ErrorState, LoadingState } from '../../shared/ui';
 import {
-  Button,
-  ErrorState,
-  LoadingState,
-  Textarea,
-  TextField,
-} from '../../shared/ui';
-import {
-  addOutcome,
   deleteDraft,
-  deleteImage,
-  deleteOutcome,
   describeManageError,
   getManagedEvent,
-  patchOutcome,
   publishEvent,
   updateDraft,
-  uploadImage,
   type DraftFields,
 } from './api';
+
+import { DraftForm, type DraftFormValues } from './DraftForm';
+import { OutcomeEditor } from './OutcomeEditor';
+import { EventImageEditor } from './EventImageEditor';
 
 function toLocalInput(value: string | null) {
   if (!value) return '';
@@ -35,8 +28,20 @@ function toIso(value: string) {
   return value ? new Date(value).toISOString() : null;
 }
 
-export function DraftEditorPage() {
-  const { eventId = '' } = useParams();
+function formFromEvent(card: EventDetails): DraftFormValues {
+  return {
+    categoryId: String(card.category.id),
+    question: card.question ?? '',
+    description: card.description ?? '',
+    criteria: card.criteria ?? '',
+    verificationSource: card.verificationSource ?? '',
+    closesAt: toLocalInput(card.closesAt),
+    expectedResultAt: toLocalInput(card.expectedResultAt),
+  };
+}
+
+export function DraftEditorPage({ eventId }: { eventId: string }) {
+  const categoryIds = useOutletContext<number[] | null>();
   const navigate = useNavigate();
   const [event, setEvent] = useState<EventDetails | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -45,60 +50,42 @@ export function DraftEditorPage() {
   const [reloadKey, setReloadKey] = useState(0);
   const [pending, setPending] = useState(false);
 
-  const [form, setForm] = useState({
-    categoryId: '',
-    question: '',
-    description: '',
-    criteria: '',
-    verificationSource: '',
-    closesAt: '',
-    expectedResultAt: '',
-  });
-  const [outcomeNames, setOutcomeNames] = useState<Record<number, string>>({});
+  const [form, setForm] = useState<DraftFormValues | null>(null);
+  const [outcomeNames, setOutcomeNames] = useState<
+    Record<number, string | undefined>
+  >({});
   const [outcomeName, setOutcomeName] = useState('');
 
-  const load = useCallback(async () => {
-    setKind('loading');
-    setError('');
-    try {
-      const controller = new AbortController();
-      const [card, list] = await Promise.all([
-        getManagedEvent(eventId, controller.signal),
-        getCategories(controller.signal),
-      ]);
-      setEvent(card);
-      setCategories(list);
-      setForm({
-        categoryId: String(card.category.id),
-        question: card.question ?? '',
-        description: card.description ?? '',
-        criteria: card.criteria ?? '',
-        verificationSource: card.verificationSource ?? '',
-        closesAt: toLocalInput(card.closesAt),
-        expectedResultAt: toLocalInput(card.expectedResultAt),
-      });
-      setOutcomeNames(
-        Object.fromEntries(
-          card.outcomes.map((outcome) => [outcome.id, outcome.name]),
-        ),
-      );
-      setKind('ready');
-    } catch (cause) {
-      setError(describeManageError(cause));
-      setKind('error');
-    }
-  }, [eventId]);
-
   useEffect(() => {
-    void load();
-  }, [load, reloadKey]);
+    const controller = new AbortController();
+    const { signal } = controller;
+    setKind('loading');
+    void Promise.all([getManagedEvent(eventId, signal), getCategories(signal)])
+      .then(([card, list]) => {
+        if (signal.aborted) return;
+        setEvent(card);
+        setCategories(list);
+        setForm(formFromEvent(card));
+        setKind('ready');
+      })
+      .catch((cause) => {
+        if (signal.aborted) return;
+        setError(describeManageError(cause));
+        setKind('error');
+      });
+    return () => controller.abort();
+  }, [eventId, reloadKey]);
 
-  async function run(action: () => Promise<unknown>) {
+  async function run(action: () => Promise<unknown>, refresh = true) {
     setPending(true);
     setError('');
     try {
       await action();
-      await load();
+      try {
+        if (refresh) setEvent(await getManagedEvent(eventId));
+      } catch {
+        setError('Изменение сохранено. Не удалось обновить карточку.');
+      }
       return true;
     } catch (cause) {
       setError(describeManageError(cause));
@@ -108,23 +95,45 @@ export function DraftEditorPage() {
     }
   }
 
+  async function remove() {
+    setPending(true);
+    setError('');
+    try {
+      await deleteDraft(Number(eventId));
+      navigate('/admin/events');
+    } catch (cause) {
+      setError(describeManageError(cause));
+      setPending(false);
+    }
+  }
+
   async function save(eventForm: FormEvent<HTMLFormElement>) {
     eventForm.preventDefault();
+    if (!event || !form) return;
+    const initial = formFromEvent(event);
     const body: DraftFields = {
       categoryId: Number(form.categoryId),
       question: form.question.trim() || null,
       description: form.description.trim() || null,
       criteria: form.criteria.trim() || null,
       verificationSource: form.verificationSource.trim() || null,
-      closesAt: toIso(form.closesAt),
-      expectedResultAt: toIso(form.expectedResultAt),
+      ...(initial.closesAt === form.closesAt
+        ? {}
+        : { closesAt: toIso(form.closesAt) }),
+      ...(initial.expectedResultAt === form.expectedResultAt
+        ? {}
+        : { expectedResultAt: toIso(form.expectedResultAt) }),
     };
-    await run(() => updateDraft(Number(eventId), body));
+    await run(async () => {
+      const updated = await updateDraft(Number(eventId), body);
+      setEvent(updated);
+      setForm(formFromEvent(updated));
+    }, false);
   }
 
   if (kind === 'loading')
     return <LoadingState description="Загружаем черновик." />;
-  if (kind === 'error' || !event)
+  if (kind === 'error' || !event || !form)
     return (
       <>
         <ErrorState
@@ -135,10 +144,24 @@ export function DraftEditorPage() {
       </>
     );
 
+  if (categoryIds && !categoryIds.includes(event.category.id))
+    return <ErrorState description="Нет доступа к категории события." />;
+
   const draft = event.status === 'draft';
+  const savedForm = formFromEvent(event);
+  const dirty =
+    Object.keys(savedForm).some((key) => {
+      const field = key as keyof typeof savedForm;
+      return savedForm[field] !== form[field];
+    }) ||
+    outcomeName.trim() !== '' ||
+    event.outcomes.some(
+      ({ id, name }) => (outcomeNames[id]?.trim() ?? name) !== name,
+    );
   const activeCategories = categories.filter(
     (category) =>
-      category.archivedAt === null || category.id === event.category.id,
+      category.archivedAt === null &&
+      (categoryIds === null || categoryIds.includes(category.id)),
   );
 
   return (
@@ -160,100 +183,21 @@ export function DraftEditorPage() {
       )}
 
       {draft ? (
-        <form
-          className="draft-form"
-          onSubmit={(formEvent) => void save(formEvent)}
-        >
-          <div className="field">
-            <label htmlFor="editor-category">Категория</label>
-            <select
-              id="editor-category"
-              value={form.categoryId}
-              onChange={(changeEvent) =>
-                setForm({ ...form, categoryId: changeEvent.target.value })
-              }
-              required
-            >
-              {activeCategories.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                  {category.archivedAt ? ' (в архиве)' : ''}
-                </option>
-              ))}
-            </select>
-          </div>
-          <TextField
-            label="Вопрос"
-            value={form.question}
-            onChange={(changeEvent) =>
-              setForm({ ...form, question: changeEvent.target.value })
-            }
-            maxLength={500}
-          />
-          <Textarea
-            label="Описание"
-            value={form.description}
-            onChange={(changeEvent) =>
-              setForm({ ...form, description: changeEvent.target.value })
-            }
-            maxLength={4000}
-            rows={3}
-          />
-          <Textarea
-            label="Критерии определения результата"
-            value={form.criteria}
-            onChange={(changeEvent) =>
-              setForm({ ...form, criteria: changeEvent.target.value })
-            }
-            maxLength={4000}
-            rows={3}
-          />
-          <TextField
-            label="Источник проверки"
-            value={form.verificationSource}
-            onChange={(changeEvent) =>
-              setForm({ ...form, verificationSource: changeEvent.target.value })
-            }
-            maxLength={1000}
-          />
-          <TextField
-            label="Приём прогнозов до"
-            type="datetime-local"
-            value={form.closesAt}
-            onChange={(changeEvent) =>
-              setForm({ ...form, closesAt: changeEvent.target.value })
-            }
-          />
-          <TextField
-            label="Ожидаемый результат"
-            type="datetime-local"
-            value={form.expectedResultAt}
-            onChange={(changeEvent) =>
-              setForm({ ...form, expectedResultAt: changeEvent.target.value })
-            }
-          />
-          <div className="category-item__actions">
-            <Button type="submit" disabled={pending}>
-              Сохранить черновик
-            </Button>
-            <Button
-              disabled={pending}
-              onClick={() => void run(() => publishEvent(Number(eventId)))}
-            >
-              Опубликовать
-            </Button>
-            <Button
-              variant="secondary"
-              disabled={pending}
-              onClick={async () => {
-                if (await run(() => deleteDraft(Number(eventId))))
-                  navigate('/admin/events');
-              }}
-            >
-              Удалить черновик
-            </Button>
-          </div>
-        </form>
+        <DraftForm
+          form={form}
+          setForm={setForm}
+          activeCategories={activeCategories}
+          pending={pending}
+          dirty={dirty}
+          onSave={(formEvent) => void save(formEvent)}
+          onPublish={() =>
+            void run(
+              async () => setEvent(await publishEvent(Number(eventId))),
+              false,
+            )
+          }
+          onRemove={() => void remove()}
+        />
       ) : (
         <p className="event-details__note">
           Событие опубликовано. Условия, категория, исходы и срок приёма
@@ -261,151 +205,20 @@ export function DraftEditorPage() {
         </p>
       )}
 
-      <section className="editor-section">
-        <h2>Исходы</h2>
-        {draft ? (
-          <>
-            <ul className="outcome-list">
-              {event.outcomes.map((outcome, index) => {
-                const value = outcomeNames[outcome.id] ?? outcome.name;
-                const changed = value.trim() !== outcome.name;
-                return (
-                  <li className="outcome-card" key={outcome.id}>
-                    <TextField
-                      label={`Исход ${outcome.position}`}
-                      value={value}
-                      onChange={(changeEvent) =>
-                        setOutcomeNames({
-                          ...outcomeNames,
-                          [outcome.id]: changeEvent.target.value,
-                        })
-                      }
-                      maxLength={200}
-                    />
-                    <div className="category-item__actions">
-                      <Button
-                        variant="secondary"
-                        disabled={pending || !changed || !value.trim()}
-                        onClick={() =>
-                          void run(() =>
-                            patchOutcome(outcome.id, { name: value.trim() }),
-                          )
-                        }
-                      >
-                        Сохранить
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        disabled={pending || index === 0}
-                        onClick={() =>
-                          void run(() =>
-                            patchOutcome(outcome.id, {
-                              position: outcome.position - 1,
-                            }),
-                          )
-                        }
-                      >
-                        ↑
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        disabled={
-                          pending || index === event.outcomes.length - 1
-                        }
-                        onClick={() =>
-                          void run(() =>
-                            patchOutcome(outcome.id, {
-                              position: outcome.position + 1,
-                            }),
-                          )
-                        }
-                      >
-                        ↓
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        disabled={pending}
-                        onClick={() =>
-                          void run(() => deleteOutcome(outcome.id))
-                        }
-                      >
-                        Удалить
-                      </Button>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-            <form
-              className="category-item__actions"
-              onSubmit={async (formEvent) => {
-                formEvent.preventDefault();
-                if (
-                  outcomeName.trim() &&
-                  (await run(() =>
-                    addOutcome(Number(eventId), outcomeName.trim()),
-                  ))
-                )
-                  setOutcomeName('');
-              }}
-            >
-              <TextField
-                label="Новый исход"
-                value={outcomeName}
-                onChange={(changeEvent) =>
-                  setOutcomeName(changeEvent.target.value)
-                }
-                maxLength={200}
-                required
-              />
-              <Button type="submit" disabled={pending}>
-                Добавить
-              </Button>
-            </form>
-          </>
-        ) : (
-          <ul className="outcome-list">
-            {event.outcomes.map((outcome) => (
-              <li className="outcome-card" key={outcome.id}>
-                <span>{outcome.name}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section className="editor-section">
-        <h2>Изображение</h2>
-        {event.imageUrl ? (
-          <img className="event-details__image" src={event.imageUrl} alt="" />
-        ) : (
-          <p>Изображение не добавлено.</p>
-        )}
-        <div className="category-item__actions">
-          <label className="field">
-            <span>Загрузить JPEG, PNG или WebP (до 5 МБ)</span>
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              disabled={pending}
-              onChange={(changeEvent) => {
-                const file = changeEvent.target.files?.[0];
-                changeEvent.target.value = '';
-                if (file) void run(() => uploadImage(Number(eventId), file));
-              }}
-            />
-          </label>
-          {event.imageUrl && (
-            <Button
-              variant="secondary"
-              disabled={pending}
-              onClick={() => void run(() => deleteImage(Number(eventId)))}
-            >
-              Удалить изображение
-            </Button>
-          )}
-        </div>
-      </section>
+      <OutcomeEditor
+        eventId={event.id}
+        outcomes={event.outcomes}
+        draft={draft}
+        pending={pending}
+        edits={outcomeNames}
+        onEdit={(id, value) =>
+          setOutcomeNames((names) => ({ ...names, [id]: value }))
+        }
+        outcomeName={outcomeName}
+        setOutcomeName={setOutcomeName}
+        run={run}
+      />
+      <EventImageEditor event={event} pending={pending} run={run} />
 
       {!draft && (
         <Link to={`/events/${event.id}`}>Открыть публичную карточку</Link>

@@ -388,6 +388,43 @@ describe.runIf(process.env.EVENTS_INTEGRATION === '1')(
       });
     });
 
+    it('maintains outcome positions when the list exceeds 1,000 entries', async () => {
+      const category = await createCategory('Длинный список ' + randomUUID());
+      const actor = await moderator(category.id);
+      const created = await app.inject({
+        method: 'POST',
+        url: '/api/events',
+        headers: actor,
+        payload: { categoryId: category.id },
+      });
+      const eventId = created.json().id as number;
+      const outcomes = await prisma.outcome.createManyAndReturn({
+        data: Array.from({ length: 1_001 }, (_, index) => ({
+          eventId,
+          name: String(index),
+          normalizedName: String(index),
+          position: index + 1,
+        })),
+      });
+      const first = outcomes.find(({ position }) => position === 1)!;
+      const moved = await app.inject({
+        method: 'PATCH',
+        url: `/api/outcomes/${first.id}`,
+        headers: actor,
+        payload: { position: 1_001 },
+      });
+
+      expect(moved.statusCode).toBe(200);
+      const current = await prisma.outcome.findMany({
+        where: { eventId },
+        orderBy: { position: 'asc' },
+      });
+      expect(current.map(({ position }) => position)).toEqual(
+        Array.from({ length: 1_001 }, (_, index) => index + 1),
+      );
+      expect(current.at(-1)?.id).toBe(first.id);
+    });
+
     it('validates publication and freezes drafts after publishing', async () => {
       const category = await createCategory('Публикация ' + randomUUID());
       const author = await moderator(category.id);
@@ -494,6 +531,27 @@ describe.runIf(process.env.EVENTS_INTEGRATION === '1')(
       });
       expect(expiredPublish.statusCode).toBe(400);
 
+      const unexpectedBody = await app.inject({
+        method: 'POST',
+        url: `/api/events/${id}/publish`,
+        headers: author,
+        payload: { status: 'open' },
+      });
+      expect(unexpectedBody.statusCode).toBe(400);
+
+      const storedDraft = await prisma.event.findUniqueOrThrow({
+        where: { id },
+      });
+      const noChanges = await app.inject({
+        method: 'PATCH',
+        url: `/api/events/${id}`,
+        headers: author,
+        payload: { question: 'Кто победит?' },
+      });
+      expect(noChanges.json().updatedAt).toBe(
+        storedDraft.updatedAt.toISOString(),
+      );
+
       const publishedResponse = await app.inject({
         method: 'POST',
         url: `/api/events/${id}/publish`,
@@ -555,6 +613,25 @@ describe.runIf(process.env.EVENTS_INTEGRATION === '1')(
           'event.published',
         ]),
       );
+      expect(
+        audit.find((log) => log.action === 'event.published'),
+      ).toMatchObject({
+        before: { publishedAt: null },
+        after: { publishedAt: publishedResponse.json().publishedAt },
+      });
+
+      await prisma.event.update({
+        where: { id },
+        data: { status: 'calculating' },
+      });
+      for (const method of ['PUT', 'DELETE'] as const) {
+        const response = await app.inject({
+          method,
+          url: `/api/events/${id}/image`,
+          headers: author,
+        });
+        expect(response.statusCode).toBe(409);
+      }
     });
 
     it('serializes archiving with publishing', async () => {

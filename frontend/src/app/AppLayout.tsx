@@ -4,12 +4,18 @@ import { useSessionStatus } from '../features/auth/useSessionStatus';
 import { Link, NavLink, Outlet } from 'react-router';
 import { AuthNavigation } from '../features/auth/AuthNavigation';
 
+type StaffProfile = { id: number; role: string; categoryIds: number[] };
+
+export type AppOutletContext = {
+  isStaff: boolean;
+  status: ReturnType<typeof useSessionStatus>;
+  profile: StaffProfile | null;
+};
+
 export function AppLayout() {
   const status = useSessionStatus();
   const userId = session.getUserId();
-  const [profile, setProfile] = useState<{ id: number; role: string } | null>(
-    null,
-  );
+  const [profile, setProfile] = useState<StaffProfile | null>(null);
   useEffect(() => {
     if (status !== 'signed-in' || !userId) {
       setProfile(null);
@@ -18,12 +24,13 @@ export function AppLayout() {
     const controller = new AbortController();
     const { signal } = controller;
     session
-      .request<{ id: number; role: string }>(`/users/${userId}`, { signal })
+      .request<StaffProfile>(`/users/${userId}`, { signal })
       .then((user) => {
         if (!signal.aborted) setProfile(user);
       })
       .catch(() => {
-        if (!signal.aborted) setProfile({ id: userId, role: 'unknown' });
+        if (!signal.aborted)
+          setProfile({ id: userId, role: 'unknown', categoryIds: [] });
       });
     return () => controller.abort();
   }, [status, userId]);
@@ -54,7 +61,14 @@ export function AppLayout() {
         </div>
       </header>
       <main className="container app-main" id="main-content" tabIndex={-1}>
-        <Outlet context={{ isAdmin }} />
+        <Outlet
+          context={{
+            isAdmin,
+            isStaff,
+            status,
+            profile: profile?.id === userId ? profile : null,
+          }}
+        />
       </main>
     </>
   );

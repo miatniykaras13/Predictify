@@ -15,11 +15,12 @@ export type DraftFields = {
 export type OutcomeRef = { id: number; name: string; position: number };
 
 export function getManagedEvents(
-  query: { status?: string; limit?: number } = {},
+  query: { status?: string; limit?: number; offset?: number } = {},
   signal?: AbortSignal,
 ) {
   const params = new URLSearchParams({ scope: 'managed' });
   if (query.status) params.set('status', query.status);
+  if (query.offset) params.set('offset', String(query.offset));
   if (query.limit) params.set('limit', String(query.limit));
   return session.request<EventList>(`/events?${params}`, { signal });
 }
@@ -92,7 +93,7 @@ export function describeManageError(error: unknown): string {
 }
 
 export const managedStatuses = [
-  { value: '', label: 'Все' },
+  { value: '', label: 'Все опубликованные' },
   { value: 'draft', label: 'Черновики' },
   { value: 'open', label: 'Открытые' },
   { value: 'awaiting_result', label: 'Ожидание результата' },

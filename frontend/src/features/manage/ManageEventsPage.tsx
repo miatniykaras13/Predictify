@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useOutletContext } from 'react-router';
 import { getCategories, type Category } from '../categories/api';
 import { formatDateTime, statusLabels } from '../catalog/format';
 import type { EventList, EventSummary } from '../catalog/api';
@@ -19,9 +19,13 @@ import {
   managedStatuses,
 } from './api';
 
+const PAGE_SIZE = 20;
+
 export function ManageEventsPage() {
+  const categoryIds = useOutletContext<number[] | null>();
+  const [offset, setOffset] = useState(0);
   const navigate = useNavigate();
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState('draft');
   const [data, setData] = useState<EventList | null>(null);
   const [kind, setKind] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState('');
@@ -37,29 +41,45 @@ export function ManageEventsPage() {
   useEffect(() => {
     const controller = new AbortController();
     void getCategories(controller.signal)
-      .then((list) =>
-        setCategories(list.filter((category) => category.archivedAt === null)),
-      )
-      .catch(() => setCategories([]));
+      .then((list) => {
+        if (!controller.signal.aborted) setCategories(list);
+      })
+      .catch((cause) => {
+        if (!controller.signal.aborted)
+          setFormError(describeManageError(cause));
+      });
     return () => controller.abort();
   }, []);
 
-  const load = useCallback(async () => {
-    setKind('loading');
-    setError('');
-    try {
-      setData(
-        await getManagedEvents({ status: status || undefined, limit: 100 }),
-      );
-      setKind('ready');
-    } catch (cause) {
-      setError(describeManageError(cause));
-      setKind('error');
-    }
-  }, [status]);
+  const load = useCallback(
+    async (signal: AbortSignal) => {
+      setKind('loading');
+      setError('');
+      try {
+        const page = await getManagedEvents(
+          { status: status || undefined, limit: PAGE_SIZE, offset },
+          signal,
+        );
+        if (signal.aborted) return;
+        if (!page.items.length && offset > 0) {
+          setOffset(Math.max(0, offset - PAGE_SIZE));
+          return;
+        }
+        setData(page);
+        setKind('ready');
+      } catch (cause) {
+        if (signal.aborted) return;
+        setError(describeManageError(cause));
+        setKind('error');
+      }
+    },
+    [status, offset],
+  );
 
   useEffect(() => {
-    void load();
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
   }, [load, reloadKey]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -86,7 +106,7 @@ export function ManageEventsPage() {
     setError('');
     try {
       await deleteDraft(event.id);
-      await load();
+      setReloadKey((key) => key + 1);
     } catch (cause) {
       setError(describeManageError(cause));
     } finally {
@@ -107,7 +127,10 @@ export function ManageEventsPage() {
           <select
             id="manage-status"
             value={status}
-            onChange={(event) => setStatus(event.target.value)}
+            onChange={(event) => {
+              setOffset(0);
+              setStatus(event.target.value);
+            }}
           >
             {managedStatuses.map((item) => (
               <option key={item.value} value={item.value}>
@@ -173,6 +196,29 @@ export function ManageEventsPage() {
         </ul>
       )}
 
+      {kind === 'ready' && data && data.total > PAGE_SIZE && (
+        <nav className="pagination" aria-label="Страницы событий">
+          <Button
+            variant="secondary"
+            disabled={offset === 0}
+            onClick={() => setOffset(offset - PAGE_SIZE)}
+          >
+            Назад
+          </Button>
+          <span>
+            {Math.floor(offset / PAGE_SIZE) + 1} /{' '}
+            {Math.ceil(data.total / PAGE_SIZE)}
+          </span>
+          <Button
+            variant="secondary"
+            disabled={offset + PAGE_SIZE >= data.total}
+            onClick={() => setOffset(offset + PAGE_SIZE)}
+          >
+            Вперёд
+          </Button>
+        </nav>
+      )}
+
       <Modal
         open={creating}
         title="Новый черновик"
@@ -188,11 +234,17 @@ export function ManageEventsPage() {
               required
             >
               <option value="">Выберите категорию</option>
-              {categories.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                </option>
-              ))}
+              {categories
+                .filter(
+                  (category) =>
+                    category.archivedAt === null &&
+                    (categoryIds === null || categoryIds.includes(category.id)),
+                )
+                .map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
             </select>
           </div>
           <TextField

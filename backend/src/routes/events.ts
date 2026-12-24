@@ -16,6 +16,7 @@ import {
   removeImageObject,
   uploadImage,
 } from '../images.js';
+import { draftInput, outcomeInput } from '../events/validation.js';
 import { HttpError } from '../http/errors.js';
 
 const querySchema = z.strictObject({
@@ -27,17 +28,6 @@ const querySchema = z.strictObject({
   offset: z.coerce.number().int().min(0).default(0),
 });
 const idParam = z.object({ eventId: z.coerce.number().int().positive() });
-const draftInput = z.strictObject({
-  categoryId: z.number().int().positive().optional(),
-  question: z.string().max(500).nullable().optional(),
-  description: z.string().max(4000).nullable().optional(),
-  closesAt: z.iso.datetime({ offset: true }).nullable().optional(),
-  expectedResultAt: z.iso.datetime({ offset: true }).nullable().optional(),
-  criteria: z.string().max(4000).nullable().optional(),
-  verificationSource: z.string().max(1000).nullable().optional(),
-});
-const outcomeInput = z.strictObject({ name: z.string().max(200) });
-
 export async function eventRoutes(app: FastifyInstance): Promise<void> {
   await app.register(multipart);
   app.addHook('onRequest', async (request, reply) => {
@@ -127,6 +117,7 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.post('/events/:eventId/publish', async (request) => {
+    z.undefined().parse(request.body);
     const { eventId } = idParam.parse(request.params);
     const { actor, id } = await prisma.$transaction(async (db) => {
       const actor = await requireActor(request, db, { lockUser: true });
